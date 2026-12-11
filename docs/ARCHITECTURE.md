@@ -42,6 +42,7 @@ Pierwsza implementacja zawiera:
 - deterministyczne JSON i SHA-256;
 - port `EvidenceRepository`;
 - `EvidenceLedger` jako przypadek użycia;
+- `ClaimLifecycle` jako jawny automat przejść statusów, egzekwujący początkowy stan, stabilną tożsamość twierdzenia, dozwolone przejścia i terminalność REFUTED;
 - `InMemoryEvidenceRepository` do testów i symulacji;
 - `SQLiteEvidenceRepository` z WAL, transakcją `BEGIN IMMEDIATE`, ograniczeniem UNIQUE i idempotencją;
 - `EvidenceEvent` z domenowo separowanym SHA-256 i linkiem do poprzedniego zdarzenia;
