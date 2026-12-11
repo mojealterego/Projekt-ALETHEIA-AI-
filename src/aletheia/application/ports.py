@@ -25,8 +25,21 @@ class IdempotencyConflict(RuntimeError):
     """An idempotency key was reused for a different immutable event."""
 
 
+class ClaimConcurrencyConflict(RuntimeError):
+    """The claim head changed before an atomic compare-and-append."""
+
+
 class EvidenceRepository(Protocol):
     def append(self, record: EvidenceRecord, idempotency_key: str) -> AppendResult:
+        raise NotImplementedError  # pragma: no cover - structural Protocol method
+
+    def compare_and_append(
+        self,
+        record: EvidenceRecord,
+        idempotency_key: str,
+        claim_id: str,
+        expected_previous_event_hash: str | None,
+    ) -> AppendResult:
         raise NotImplementedError  # pragma: no cover - structural Protocol method
 
     def get_by_idempotency_key(self, idempotency_key: str) -> AppendResult | None:
