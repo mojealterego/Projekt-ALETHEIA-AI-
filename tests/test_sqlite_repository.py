@@ -280,6 +280,26 @@ class SQLiteEvidenceRepositoryTests(unittest.TestCase):
                     SQLiteEvidenceRepository.restore_from_backup(backup, destination)
             self.assertFalse(destination.exists())
 
+    def test_backup_detects_corrupt_source_before_writing(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source.sqlite3"
+            backup = root / "backup.sqlite3"
+            repository = SQLiteEvidenceRepository(source)
+            repository.append(self.make_record(), "corrupt-source")
+            repository.close()
+            connection = sqlite3.connect(source)
+            try:
+                connection.execute("DROP TRIGGER evidence_events_no_update")
+                connection.execute("UPDATE evidence_events SET canonical_json = '{}' WHERE sequence = 1")
+                connection.commit()
+            finally:
+                connection.close()
+            with SQLiteEvidenceRepository(source) as corrupted:
+                with self.assertRaises(CorruptLedgerError):
+                    corrupted.backup_to(backup)
+            self.assertFalse(backup.exists())
+
     def test_sqlite_repository_rejects_invalid_inputs_and_path(self) -> None:
         with self.assertRaisesRegex(ValueError, "database_path"):
             SQLiteEvidenceRepository(" ")
