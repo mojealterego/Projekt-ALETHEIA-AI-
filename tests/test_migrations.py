@@ -125,8 +125,8 @@ class MigrationTests(unittest.TestCase):
                 pass
             connection = sqlite3.connect(database)
             try:
-                self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 2)
-                self.assertEqual(connection.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0], 2)
+                self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 3)
+                self.assertEqual(connection.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0], 3)
             finally:
                 connection.close()
 
@@ -144,7 +144,7 @@ class MigrationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             database = Path(directory) / "missing-history.sqlite3"
             connection = sqlite3.connect(database)
-            connection.execute("PRAGMA user_version = 2")
+            connection.execute("PRAGMA user_version = 3")
             connection.close()
             with self.assertRaisesRegex(MigrationIntegrityError, "history is missing"):
                 SQLiteEvidenceRepository(database)
