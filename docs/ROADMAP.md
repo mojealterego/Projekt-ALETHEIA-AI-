@@ -17,14 +17,19 @@ Zasada wykonania: punkt po punkcie, bez przeskakiwania warunków akceptacji. Zak
 - [x] 1.4 Port repozytorium oddzielający domenę od infrastruktury.
 - [x] 1.5 Pamięciowy magazyn append-only z blokadą współbieżności.
 - [x] 1.6 Idempotencja i konflikt przy ponownym użyciu klucza.
-- [x] 1.7 Testy pierwszego pionowego wycinka — 38 testów, 100% pokrycia instrukcji i gałęzi.
-- [ ] 1.8 Polityka pochodzenia i autoryzacji statusów weryfikacji.
+- [x] 1.7 Testy pierwszego pionowego wycinka — 65 testów, 100% pokrycia instrukcji i gałęzi całego pakietu `aletheia`.
+- [x] 1.8a Rejestr zaufanych weryfikatorów z przypiętymi kluczami publicznymi Ed25519.
+- [x] 1.8b Podpisane atestacje obejmujące claim/input/artifact hash, wersję, build i wynik.
+- [x] 1.8c Fail-closed autoryzacja statusów FORMALLY_CHECKED / INDEPENDENTLY_CHECKED / REFUTED.
+- [x] 1.8d Zachowanie atestacji w ledgerze i ponowna weryfikacja podczas odczytu, także po reopen SQLite.
+- [x] 1.8e Testy odmowy: nieznany podpisujący, obca wersja/build, zmienione twierdzenie, zły podpis, zależności wspólne i fałszywa koperta.
 - [x] 1.9a Trwały adapter SQLite z WAL, transakcjami i unikalnym kluczem idempotencji.
 - [x] 1.9b Kontrola wersji schematu i blokada UPDATE/DELETE na poziomie bazy.
 - [x] 1.9c Test odtworzenia po ponownym otwarciu oraz wykrywania naruszonego payloadu.
 - [x] 1.9d Zweryfikowany backup/restore SQLite do nowej ścieżki, bez nadpisywania istniejącego celu.
 - [ ] 1.9e Runner migracji kolejnych wersji i testy zgodności migracji.
-- [ ] 1.10 Łańcuch hashy, podpisy, kontrola replay i eksport audytowy.
+- [x] 1.10a Podpisy Ed25519 poszczególnych atestacji weryfikatorów.
+- [ ] 1.10b Globalny łańcuch hashy zdarzeń, rejestr replay, transparentny eksport audytowy i rotacja kluczy.
 - [ ] 1.11 Kontrakty przejść statusów i testy właściwościowe.
 
 ## Etap 2 — Problem Compiler i wspólny format zadań
