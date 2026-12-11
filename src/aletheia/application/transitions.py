@@ -4,7 +4,7 @@ from threading import RLock
 from typing import Sequence
 
 from aletheia.application.ledger import EvidenceLedger
-from aletheia.application.ports import AppendResult
+from aletheia.application.ports import AppendResult, ClaimConcurrencyConflict
 from aletheia.domain.attestation import VerificationAttestation
 from aletheia.domain.evidence import EvidenceRecord, VerificationStatus
 
@@ -23,6 +23,10 @@ class ClaimIdentityChanged(RuntimeError):
 
 class InvalidClaimTransition(RuntimeError):
     """Raised when a requested status transition is not permitted."""
+
+
+class ConcurrentClaimUpdate(ClaimConcurrencyConflict):
+    """Raised when another process changed the claim before this transition."""
 
 
 _INITIAL_STATUSES = {
@@ -61,12 +65,7 @@ _ALLOWED_TRANSITIONS = {
 
 
 class ClaimLifecycle:
-    """Serializes claim lifecycle operations within one application process.
-
-    Cross-process compare-and-append is intentionally not claimed here. A
-    production multi-writer deployment must move the transition precondition
-    into a repository-level transaction/CAS operation.
-    """
+    """Applies claim state transitions with repository-level atomic compare-and-append."""
 
     def __init__(self, ledger: EvidenceLedger) -> None:
         if not isinstance(ledger, EvidenceLedger):
@@ -91,7 +90,10 @@ class ClaimLifecycle:
                 )
             if any(event.record.claim_id == record.claim_id for event in self._ledger.events()):
                 raise ClaimAlreadyExists(f"claim_id already exists: {record.claim_id}")
-            return self._ledger.append(record, key)
+            try:
+                return self._ledger.append_if_current(record, key, None)
+            except ClaimConcurrencyConflict as exc:
+                raise ClaimAlreadyExists(f"claim_id already exists: {record.claim_id}") from exc
 
     def transition(
         self,
@@ -105,13 +107,14 @@ class ClaimLifecycle:
         with self._lock:
             if self._ledger.get_by_idempotency_key(key) is not None:
                 return self._ledger.append(record, key, attestations)
-            previous = next(
-                (event.record for event in reversed(self._ledger.events())
+            previous_event = next(
+                (event for event in reversed(self._ledger.events())
                  if event.record.claim_id == record.claim_id),
                 None,
             )
-            if previous is None:
+            if previous_event is None:
                 raise ClaimNotFound(f"claim_id does not exist: {record.claim_id}")
+            previous = previous_event.record
             if record.claim_hash != previous.claim_hash:
                 raise ClaimIdentityChanged(
                     "claim identity changed; create a new claim identifier for a different proposition"
@@ -121,7 +124,14 @@ class ClaimLifecycle:
                 raise InvalidClaimTransition(
                     f"transition {previous.status.value} -> {record.status.value} is not permitted"
                 )
-            return self._ledger.append(record, key, attestations)
+            try:
+                return self._ledger.append_if_current(
+                    record, key, previous_event.event_hash, attestations
+                )
+            except ClaimConcurrencyConflict as exc:
+                raise ConcurrentClaimUpdate(
+                    f"claim {record.claim_id} changed before this transition was committed"
+                ) from exc
 
     @staticmethod
     def _validate_key(value: str) -> str:
