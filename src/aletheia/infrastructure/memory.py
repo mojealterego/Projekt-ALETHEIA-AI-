@@ -19,6 +19,8 @@ class InMemoryEvidenceRepository:
         self._records: list[EvidenceRecord] = []
 
     def append(self, record: EvidenceRecord, idempotency_key: str) -> AppendResult:
+        if not isinstance(record, EvidenceRecord):
+            raise TypeError("record must be an EvidenceRecord")
         if not isinstance(idempotency_key, str) or not idempotency_key.strip():
             raise ValueError("idempotency_key must be a non-empty string")
         key = idempotency_key.strip()
