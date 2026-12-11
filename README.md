@@ -17,7 +17,8 @@ Pierwszy pionowy wycinek obejmuje:
 - pamięciowy adapter do symulacji i testów;
 - trwały adapter SQLite w trybie WAL z transakcjami i unikalnymi kluczami idempotencji;
 - blokady SQL UPDATE/DELETE, walidację skrótu przy odczycie i odtworzenie po ponownym otwarciu;
-- lokalny skrypt weryfikacyjny z progiem 100% branch coverage, gdy zainstalowano opcjonalny pakiet `coverage`.
+- zweryfikowane kopie SQLite oraz odtworzenie do nowej ścieżki bez nadpisywania istniejących plików;
+- lokalne testy pozytywne, negatywne, awaryjne i współbieżności — 38 testów, 100% pokrycia instrukcji i gałęzi.
 
 ## Granice zaufania
 
@@ -57,4 +58,4 @@ scripts/           # lokalna weryfikacja
 
 ## Status
 
-Wersja robocza fundamentu: `0.1.0`. SQLite zapewnia trwały, lokalny zapis transakcyjny, ale nie jest jeszcze rozproszonym ledgerem: brakuje łańcucha hashy, podpisów, pełnego runnera migracji i zweryfikowanego procesu kopii/odtwarzania.
+Wersja robocza fundamentu: `0.1.0`. SQLite zapewnia trwały, lokalny zapis transakcyjny oraz zweryfikowany backup/restore. To nadal nie jest rozproszony ledger: brakuje łańcucha hashy, podpisów, polityki pochodzenia statusów i runnera migracji kolejnych wersji.
