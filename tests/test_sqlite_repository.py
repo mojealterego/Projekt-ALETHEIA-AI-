@@ -54,7 +54,7 @@ class SQLiteEvidenceRepositoryTests(unittest.TestCase):
                 return original_connection.in_transaction
 
             def execute(self, statement: str, parameters: tuple[object, ...] = ()):
-                if statement.startswith("SELECT sequence, record_hash"):
+                if statement.startswith("SELECT e.sequence, e.record_hash"):
                     original_connection.execute("ROLLBACK")
                     raise RuntimeError("simulated storage read failure")
                 return original_connection.execute(statement, parameters)
@@ -110,7 +110,7 @@ class SQLiteEvidenceRepositoryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             database = Path(directory) / "future.sqlite3"
             connection = sqlite3.connect(database)
-            connection.execute("PRAGMA user_version = 3")
+            connection.execute("PRAGMA user_version = 4")
             connection.close()
             with self.assertRaises(SchemaVersionError):
                 SQLiteEvidenceRepository(database)
