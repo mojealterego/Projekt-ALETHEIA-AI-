@@ -31,13 +31,14 @@ Pierwszy pionowy wycinek obejmuje:
 
 ## Szybki start
 
-Wymagany jest Python 3.11 lub nowszy.
+Wymagany jest Python 3.11 lub nowszy. Zależność kryptograficzna Ed25519 i narzędzia deweloperskie instalują się z pakietu projektu.
 
 ```sh
+python -m pip install -e '.[dev]'
 sh scripts/verify.sh
 ```
 
-Skrypt nie wymaga zewnętrznej infrastruktury. Do kontroli 100% pokrycia instrukcji i gałęzi zainstaluj opcjonalne zależności: `python -m pip install -e '.[dev]'`.
+Weryfikacja działa lokalnie i nie wymaga zewnętrznej infrastruktury. Gdy pakiet `coverage` jest dostępny, skrypt wymaga 100% pokrycia instrukcji i gałęzi.
 
 ## Układ
 
