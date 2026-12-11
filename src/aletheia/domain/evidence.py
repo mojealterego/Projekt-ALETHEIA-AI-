@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from enum import StrEnum
 import hashlib
 import json
+import math
 from typing import Any
 
 
@@ -68,16 +69,26 @@ def _canonical_metadata(value: str) -> str:
         raise ValueError("metadata_json must contain valid JSON") from exc
     if not isinstance(parsed, dict):
         raise ValueError("metadata_json must encode a JSON object")
-    try:
-        return json.dumps(
-            parsed,
-            ensure_ascii=False,
-            sort_keys=True,
-            separators=(",", ":"),
-            allow_nan=False,
-        )
-    except (TypeError, ValueError, RecursionError) as exc:
-        raise ValueError("metadata_json must contain finite JSON values") from exc
+
+    stack: list[tuple[Any, int]] = [(parsed, 0)]
+    while stack:
+        item, depth = stack.pop()
+        if depth > 64:
+            raise ValueError("metadata_json exceeds maximum nesting depth of 64")
+        if isinstance(item, dict):
+            stack.extend((child, depth + 1) for child in item.values())
+        elif isinstance(item, list):
+            stack.extend((child, depth + 1) for child in item)
+        elif isinstance(item, float) and not math.isfinite(item):
+            raise ValueError("metadata_json must contain finite JSON numbers")
+
+    return json.dumps(
+        parsed,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    )
 
 
 @dataclass(frozen=True, slots=True)
