@@ -21,7 +21,8 @@ Pierwszy pionowy wycinek obejmuje:
 - globalny łańcuch hashy SHA-256, powiązanie linków z rekordami bazowymi, canonical JSON audit export i niezależny verifier eksportu;
 - podpisane poświadczenia Ed25519 wiążące twierdzenie, wejście, artefakt i build weryfikatora;
 - fail-closed rejestr zaufanych weryfikatorów oraz ponowna walidacja podpisów przy odczycie ledgeru;
-- lokalne testy pozytywne, negatywne, awaryjne, współbieżności i integracji SQLite — 114 testów, 100% pokrycia instrukcji i gałęzi.
+- jawny automat stanów twierdzenia, niezmienność tożsamości hipotezy i terminalny status REFUTED;
+- lokalne testy pozytywne, negatywne, awaryjne, migracji i współbieżności — 130 testów, 100% pokrycia instrukcji i gałęzi.
 
 ## Granice zaufania
 
@@ -46,7 +47,7 @@ Weryfikacja działa lokalnie i nie wymaga zewnętrznej infrastruktury. Gdy pakie
 ```text
 src/aletheia/
   domain/          # typy i niezmienne reguły domenowe
-  application/     # przypadki użycia i porty
+  application/     # przypadki użycia, cykl życia twierdzeń i porty
   infrastructure/  # adaptery pamięciowy i SQLite
 tests/             # testy logiki krytycznej i trwałości
 docs/              # architektura, granice integracji, roadmapa, bezpieczeństwo
@@ -63,4 +64,4 @@ scripts/           # lokalna weryfikacja
 
 ## Status
 
-Wersja robocza fundamentu: `0.1.0`. SQLite zapewnia lokalną trwałość, wersjonowane migracje i zweryfikowany backup/restore; zdarzenia są łączone SHA-256 i eksportowane do niezależnego audytu. Rejestr weryfikatorów używa podpisów Ed25519. To nadal nie jest rozproszony ledger ani produkcyjna infrastruktura kluczy: brakuje zewnętrznego zakotwiczenia korzenia, rotacji/unieważniania kluczy, zaufanego czasu atestacji oraz rotacji i awaryjnego odzyskiwania kluczy.
+Wersja robocza fundamentu: `0.1.0`. SQLite zapewnia lokalną trwałość, wersjonowane migracje i zweryfikowany backup/restore; zdarzenia są łączone SHA-256 i eksportowane do niezależnego audytu. Rejestr weryfikatorów używa podpisów Ed25519. To nadal nie jest rozproszony ledger ani produkcyjna infrastruktura kluczy; automat cyklu życia serializuje zapisy tylko w jednej instancji procesu, więc wieloprocesowe CAS w repozytorium pozostaje do wdrożenia: brakuje zewnętrznego zakotwiczenia korzenia, rotacji/unieważniania kluczy, zaufanego czasu atestacji oraz rotacji i awaryjnego odzyskiwania kluczy.
