@@ -1,5 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import unittest
 
 from aletheia.application.ledger import EvidenceLedger
@@ -47,6 +47,10 @@ class EvidenceLedgerTests(unittest.TestCase):
             self.make_record(metadata="not-json")
         with self.assertRaisesRegex(ValueError, "JSON object"):
             self.make_record(metadata="[]")
+        with self.assertRaisesRegex(ValueError, "duplicate object keys"):
+            self.make_record(metadata='{"proof":1,"proof":2}')
+        with self.assertRaisesRegex(ValueError, "non-finite"):
+            self.make_record(metadata='{"score":NaN}')
 
     def test_append_creates_single_immutable_event(self) -> None:
         result = self.ledger.append(self.record, "request-1")
@@ -83,6 +87,22 @@ class EvidenceLedgerTests(unittest.TestCase):
         self.assertEqual(sum(r.disposition == AppendDisposition.CREATED for r in results), 1)
         self.assertEqual(sum(r.disposition == AppendDisposition.REPLAYED for r in results), 47)
         self.assertEqual({r.sequence for r in results}, {1})
+
+    def test_timezone_is_normalized_to_utc(self) -> None:
+        local_time = datetime(2026, 12, 11, 13, 0, tzinfo=timezone(timedelta(hours=1)))
+        normalized = EvidenceRecord(
+            claim_id="timezone.test", statement="time", kind=ClaimKind.DEFINITION,
+            status=VerificationStatus.OPEN, producer="test", occurred_at=local_time,
+        )
+        self.assertEqual(normalized.occurred_at, datetime(2026, 12, 11, 12, 0, tzinfo=timezone.utc))
+
+    def test_record_is_frozen(self) -> None:
+        with self.assertRaises((AttributeError, TypeError)):
+            self.record.statement = "mutated"  # type: ignore[misc]
+
+    def test_repository_rejects_non_evidence_record(self) -> None:
+        with self.assertRaisesRegex(TypeError, "EvidenceRecord"):
+            self.repository.append(object(), "request-1")  # type: ignore[arg-type]
 
     def test_empty_idempotency_key_is_rejected(self) -> None:
         with self.assertRaisesRegex(ValueError, "non-empty"):
