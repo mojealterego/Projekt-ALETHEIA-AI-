@@ -8,6 +8,7 @@ from aletheia.application.ports import (
     IdempotencyConflict,
 )
 from aletheia.domain.evidence import EvidenceRecord
+from aletheia.domain.event import EvidenceEvent, GENESIS_EVENT_HASH, verify_event_chain
 
 
 class InMemoryEvidenceRepository:
@@ -17,6 +18,7 @@ class InMemoryEvidenceRepository:
         self._lock = RLock()
         self._by_key: dict[str, AppendResult] = {}
         self._records: list[EvidenceRecord] = []
+        self._events: list[EvidenceEvent] = []
 
     def append(self, record: EvidenceRecord, idempotency_key: str) -> AppendResult:
         if not isinstance(record, EvidenceRecord):
@@ -35,13 +37,21 @@ class InMemoryEvidenceRepository:
                     record_hash=previous.record_hash,
                     disposition=AppendDisposition.REPLAYED,
                     sequence=previous.sequence,
+                    previous_event_hash=previous.previous_event_hash,
+                    event_hash=previous.event_hash,
                 )
+            sequence = len(self._records) + 1
+            previous_hash = self._events[-1].event_hash if self._events else GENESIS_EVENT_HASH
+            event = EvidenceEvent.create(sequence, key, record, previous_hash)
             result = AppendResult(
                 record_hash=record.content_hash,
                 disposition=AppendDisposition.CREATED,
-                sequence=len(self._records) + 1,
+                sequence=sequence,
+                previous_event_hash=previous_hash,
+                event_hash=event.event_hash,
             )
             self._records.append(record)
+            self._events.append(event)
             self._by_key[key] = result
             return result
 
@@ -53,4 +63,11 @@ class InMemoryEvidenceRepository:
 
     def list_records(self) -> tuple[EvidenceRecord, ...]:
         with self._lock:
+            verify_event_chain(tuple(self._events))
             return tuple(self._records)
+
+    def list_events(self) -> tuple[EvidenceEvent, ...]:
+        with self._lock:
+            snapshot = tuple(self._events)
+            verify_event_chain(snapshot)
+            return snapshot
