@@ -16,7 +16,7 @@ from aletheia.application.ports import (
     IdempotencyConflict,
 )
 from aletheia.domain.evidence import ClaimKind, EvidenceRecord, VerificationStatus
-from aletheia.domain.event import EvidenceEvent, GENESIS_EVENT_HASH, verify_event_chain
+from aletheia.domain.event import EvidenceEvent, GENESIS_EVENT_HASH
 from aletheia.infrastructure.migrations import SchemaVersionError, apply_schema_migrations
 
 
@@ -211,6 +211,7 @@ class SQLiteEvidenceRepository:
                     previous_event_hash=row["previous_event_hash"],
                     event_hash=row["event_hash"],
                 ))
+            from aletheia.domain.event import verify_event_chain
             event_snapshot = tuple(events)
             verify_event_chain(event_snapshot)
             event_count = int(self._connection.execute("SELECT COUNT(*) FROM evidence_events").fetchone()[0])
