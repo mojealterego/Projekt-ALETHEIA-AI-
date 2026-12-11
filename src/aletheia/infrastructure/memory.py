@@ -1,0 +1,54 @@
+from __future__ import annotations
+
+from threading import RLock
+
+from aletheia.application.ports import (
+    AppendDisposition,
+    AppendResult,
+    IdempotencyConflict,
+)
+from aletheia.domain.evidence import EvidenceRecord
+
+
+class InMemoryEvidenceRepository:
+    """Thread-safe append-only repository for tests and offline simulations."""
+
+    def __init__(self) -> None:
+        self._lock = RLock()
+        self._by_key: dict[str, AppendResult] = {}
+        self._records: list[EvidenceRecord] = []
+
+    def append(self, record: EvidenceRecord, idempotency_key: str) -> AppendResult:
+        if not isinstance(idempotency_key, str) or not idempotency_key.strip():
+            raise ValueError("idempotency_key must be a non-empty string")
+        key = idempotency_key.strip()
+        with self._lock:
+            previous = self._by_key.get(key)
+            if previous is not None:
+                if previous.record_hash != record.content_hash:
+                    raise IdempotencyConflict(
+                        "idempotency key already belongs to a different evidence record"
+                    )
+                return AppendResult(
+                    record_hash=previous.record_hash,
+                    disposition=AppendDisposition.REPLAYED,
+                    sequence=previous.sequence,
+                )
+            result = AppendResult(
+                record_hash=record.content_hash,
+                disposition=AppendDisposition.CREATED,
+                sequence=len(self._records) + 1,
+            )
+            self._records.append(record)
+            self._by_key[key] = result
+            return result
+
+    def get_by_idempotency_key(self, idempotency_key: str) -> AppendResult | None:
+        if not isinstance(idempotency_key, str) or not idempotency_key.strip():
+            raise ValueError("idempotency_key must be a non-empty string")
+        with self._lock:
+            return self._by_key.get(idempotency_key.strip())
+
+    def list_records(self) -> tuple[EvidenceRecord, ...]:
+        with self._lock:
+            return tuple(self._records)
