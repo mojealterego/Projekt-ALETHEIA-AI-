@@ -25,10 +25,10 @@ class IdempotencyConflict(RuntimeError):
 
 class EvidenceRepository(Protocol):
     def append(self, record: EvidenceRecord, idempotency_key: str) -> AppendResult:
-        ...
+        raise NotImplementedError  # pragma: no cover - structural Protocol method
 
     def get_by_idempotency_key(self, idempotency_key: str) -> AppendResult | None:
-        ...
+        raise NotImplementedError  # pragma: no cover - structural Protocol method
 
     def list_records(self) -> tuple[EvidenceRecord, ...]:
-        ...
+        raise NotImplementedError  # pragma: no cover - structural Protocol method
