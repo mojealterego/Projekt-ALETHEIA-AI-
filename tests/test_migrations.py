@@ -326,6 +326,61 @@ class MigrationTests(unittest.TestCase):
             with self.assertRaisesRegex(MigrationIntegrityError, "sequence is not contiguous"):
                 SQLiteEvidenceRepository(database)
 
+    def test_v3_chain_record_must_match_base_event_row(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "detached-chain.sqlite3"
+            with SQLiteEvidenceRepository(database) as repository:
+                repository.append(self.make_record(), "linked-event")
+            connection = sqlite3.connect(database)
+            try:
+                connection.execute("DROP TRIGGER evidence_events_no_update")
+                connection.execute(
+                    "UPDATE evidence_events SET record_hash = ? WHERE sequence = 1", ("f" * 64,)
+                )
+                connection.commit()
+            finally:
+                connection.close()
+            with self.assertRaisesRegex(MigrationIntegrityError, "does not match its base event"):
+                SQLiteEvidenceRepository(database)
+
+    def test_v3_database_with_missing_chain_event_row_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "missing-chain-row.sqlite3"
+            with SQLiteEvidenceRepository(database) as repository:
+                repository.append(self.make_record(), "missing-chain-row")
+            connection = sqlite3.connect(database)
+            try:
+                connection.execute("DROP TRIGGER evidence_event_chain_no_delete")
+                connection.execute("DELETE FROM evidence_event_chain WHERE sequence = 1")
+                connection.execute(
+                    "CREATE TRIGGER evidence_event_chain_no_delete BEFORE DELETE ON evidence_event_chain "
+                    "BEGIN SELECT RAISE(ABORT, 'evidence event chain is append-only'); END"
+                )
+                connection.commit()
+            finally:
+                connection.close()
+            with self.assertRaisesRegex(MigrationIntegrityError, "chain length"):
+                SQLiteEvidenceRepository(database)
+
+    def test_v3_chain_orphaned_sequence_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "orphaned-sequence.sqlite3"
+            with SQLiteEvidenceRepository(database) as repository:
+                repository.append(self.make_record(), "orphaned-sequence")
+            connection = sqlite3.connect(database)
+            try:
+                connection.execute("DROP TRIGGER evidence_event_chain_no_update")
+                connection.execute("UPDATE evidence_event_chain SET sequence = 2 WHERE sequence = 1")
+                connection.execute(
+                    "CREATE TRIGGER evidence_event_chain_no_update BEFORE UPDATE ON evidence_event_chain "
+                    "BEGIN SELECT RAISE(ABORT, 'evidence event chain is append-only'); END"
+                )
+                connection.commit()
+            finally:
+                connection.close()
+            with self.assertRaisesRegex(MigrationIntegrityError, "orphaned entry"):
+                SQLiteEvidenceRepository(database)
+
     def test_v3_database_without_event_chain_table_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             database = Path(directory) / "missing-chain-table.sqlite3"
