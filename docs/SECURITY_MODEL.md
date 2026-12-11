@@ -17,10 +17,10 @@ Wejście użytkownika, dokumenty zewnętrzne, wyniki modeli, logi repozytoriów 
 | Zagrożenie | Kontrola |
 |---|---|
 | Prompt injection w źródłach | Źródła jako dane; brak wykonywania instrukcji znalezionych w treści |
-| Fałszywy status dowodu | Status nadawany przez politykę na podstawie artefaktu i pochodzenia |
+| Fałszywy status dowodu | Fail-closed polityka wymaga podpisanych atestacji Ed25519 z przypiętych kluczy publicznych |
 | Kolizja/ponowne użycie klucza | SHA-256 treści i twardy konflikt idempotency key |
 | Wyścigi przy zapisie | Atomowa sekcja krytyczna, transakcja SQLite i testy wielowątkowe |
-| Manipulacja historią | Ledger append-only, triggery UPDATE/DELETE, docelowo hash-chain i podpis |
+| Manipulacja historią | Ledger append-only, triggery UPDATE/DELETE, podpisy atestacji; globalny hash-chain nadal planowany |
 | Sekrety w logach | Redakcja przed logowaniem; brak sekretów w modelu domenowym |
 | Złośliwy artefakt | Walidacja formatu, limity rozmiaru, izolowany proces |
 | Nieograniczone obliczenia | Limity czasu, pamięci i liczby kroków |
@@ -31,11 +31,15 @@ Wejście użytkownika, dokumenty zewnętrzne, wyniki modeli, logi repozytoriów 
 
 Metadane rekordu są przyjmowane jako obiekt JSON, a nie dowolny fragment tekstu. Odrzucane są powtórzone klucze, wartości niefinitywne, niepoprawne JSON i zagnieżdżenie przekraczające 64 poziomy. Wartości są kanonikalizowane przed obliczeniem skrótu.
 
+## Podpisy i rejestr zaufania
+
+`TrustedVerifier` przechowuje identyfikator, wersję, hash builda, rodzinę, jawne zależności i tylko publiczny klucz Ed25519. Prywatne klucze nie należą do ALETHEIA i nie mogą trafić do repozytorium. Podpis wiąże twierdzenie, wejście, artefakt, wersję/build, wynik i czas wystawienia. Odczyt ledgeru ponownie sprawdza podpis i konfigurację zaufania. Domyślna konfiguracja odrzuca wszystkie statusy podniesionego zaufania.
+
 ## Obecne ograniczenia implementacji
 
-Pamięciowy adapter jest bezpieczny współbieżnie w obrębie jednego procesu, ale nie zapewnia trwałości po restarcie. SQLite zapewnia trwały, transakcyjny magazyn lokalny, ograniczenia UNIQUE, WAL, blokady UPDATE/DELETE i kontrolę skrótu przy odczycie. Backup wykorzystuje SQLite Backup API, sprawdza `integrity_check`, porównuje rekordy, a nowy plik publikuje bez nadpisywania istniejącego. Restore wykonuje ponowną walidację. Triggery chronią przed przypadkową modyfikacją, ale administrator pliku bazy może je usunąć; nie są granicą bezpieczeństwa wobec uprzywilejowanego operatora. Brakuje szyfrowania, uwierzytelniania, autoryzacji, podpisów, łańcucha hashy i forward-migracji.
+Pamięciowy adapter jest bezpieczny współbieżnie w obrębie jednego procesu, ale nie zapewnia trwałości po restarcie. SQLite zapewnia trwały, transakcyjny magazyn lokalny, ograniczenia UNIQUE, WAL, blokady UPDATE/DELETE i kontrolę skrótu przy odczycie. Backup wykorzystuje SQLite Backup API, sprawdza `integrity_check`, porównuje rekordy, a nowy plik publikuje bez nadpisywania istniejącego. Restore wykonuje ponowną walidację. Triggery chronią przed przypadkową modyfikacją, ale administrator pliku bazy może je usunąć; nie są granicą bezpieczeństwa wobec uprzywilejowanego operatora. Brakuje rotacji i unieważniania kluczy, zaufanego czasu i terminu ważności poświadczeń, sprzętowego magazynu kluczy prywatnych, transparentnego rejestru konfiguracji, globalnego łańcucha hashy, forward-migracji i odporności na uprzywilejowanego administratora.
 
-Hash SHA-256 identyfikuje treść, lecz bez podpisu nie uwierzytelnia autora. Nie należy traktować obecnego magazynu jako odpornego na administratora hosta ani używać go jako jedynego repozytorium produkcyjnych dowodów.
+Podpis Ed25519 potwierdza, że posiadacz zarejestrowanego klucza podpisał określony wynik; sam w sobie nie dowodzi poprawności matematycznej artefaktu. Rejestr nadal wymaga zaufanego procesu provisioning/rotacji kluczy. Deklarowane rozłączne zależności checkerów nie stanowią dowodu rzeczywistej niezależności. Nie należy traktować obecnego magazynu jako odpornego na administratora hosta ani używać go jako jedynego repozytorium produkcyjnych dowodów.
 
 ## Minimalne reguły operacyjne
 
