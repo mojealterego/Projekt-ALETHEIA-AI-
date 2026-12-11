@@ -30,7 +30,7 @@ Pierwszy pionowy wycinek obejmuje:
 Wymagany jest Python 3.11 lub nowszy.
 
 ```sh
-./scripts/verify.sh
+sh scripts/verify.sh
 ```
 
 Skrypt nie wymaga zewnętrznej infrastruktury ani dodatkowych pakietów. Uruchamia kompilację składniową i testy jednostkowe.
