@@ -221,6 +221,7 @@ class SQLiteEvidenceRepository:
         temporary_path: Path | None = None
         with self._lock:
             self._ensure_open()
+            # Refuse to create a self-copy, including alternate path spellings.
             source_row = self._connection.execute("PRAGMA database_list").fetchone()
             source_name = str(source_row[2]) if source_row is not None else ":memory:"
             if source_name and source_name != ":memory:":
@@ -229,7 +230,7 @@ class SQLiteEvidenceRepository:
             if destination.exists():
                 raise FileExistsError(f"backup destination already exists: {destination}")
 
-            self.list_records()
+            self.list_records()  # Verify every source event before exporting it.
             file_descriptor, temporary_name = tempfile.mkstemp(
                 prefix=f".{destination.name}.", suffix=".tmp", dir=destination.parent
             )
@@ -252,6 +253,7 @@ class SQLiteEvidenceRepository:
 
                 with temporary_path.open("rb") as backup_file:
                     os.fsync(backup_file.fileno())
+                # Hard-link publication is atomic and fails rather than replacing an existing file.
                 os.link(temporary_path, destination)
                 temporary_path.unlink()
                 temporary_path = None
@@ -285,6 +287,7 @@ class SQLiteEvidenceRepository:
             if actual_records != expected_records:
                 raise CorruptLedgerError("restored database does not match verified backup")
         except Exception:
+            # Never silently leave an unverified restore artifact behind.
             restored_path.unlink(missing_ok=True)
             raise
         return restored_path
