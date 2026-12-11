@@ -12,11 +12,12 @@ To repozytorium jest docelowym miejscem rozwoju ALETHEIA. Prace są prowadzone n
 
 Pierwszy pionowy wycinek obejmuje:
 - niezmienny, typowany rekord dowodowy;
-- deterministyczną serializację i skrót SHA-256;
+- deterministyczną serializację, kanoniczny JSON i SHA-256;
 - interfejs repozytorium oddzielający domenę od infrastruktury;
-- lokalny, bezpieczny współbieżnie magazyn append-only;
-- idempotentne zapisy i jawny konflikt przy ponownym użyciu klucza dla innej treści;
-- lokalny skrypt weryfikacyjny i testy standardowej biblioteki Pythona.
+- pamięciowy adapter do symulacji i testów;
+- trwały adapter SQLite w trybie WAL z transakcjami i unikalnymi kluczami idempotencji;
+- blokady SQL UPDATE/DELETE, walidację skrótu przy odczycie i odtworzenie po ponownym otwarciu;
+- lokalny skrypt weryfikacyjny z progiem 100% branch coverage, gdy zainstalowano opcjonalny pakiet `coverage`.
 
 ## Granice zaufania
 
@@ -33,7 +34,7 @@ Wymagany jest Python 3.11 lub nowszy.
 sh scripts/verify.sh
 ```
 
-Skrypt nie wymaga zewnętrznej infrastruktury ani dodatkowych pakietów. Uruchamia kompilację składniową i testy jednostkowe.
+Skrypt nie wymaga zewnętrznej infrastruktury. Do kontroli 100% pokrycia instrukcji i gałęzi zainstaluj opcjonalne zależności: `python -m pip install -e '.[dev]'`.
 
 ## Układ
 
@@ -41,8 +42,8 @@ Skrypt nie wymaga zewnętrznej infrastruktury ani dodatkowych pakietów. Urucham
 src/aletheia/
   domain/          # typy i niezmienne reguły domenowe
   application/     # przypadki użycia i porty
-  infrastructure/  # adaptery, obecnie lokalny magazyn testowy
-tests/             # testy logiki krytycznej
+  infrastructure/  # adaptery pamięciowy i SQLite
+tests/             # testy logiki krytycznej i trwałości
 docs/              # architektura, granice integracji, roadmapa, bezpieczeństwo
 scripts/           # lokalna weryfikacja
 ```
@@ -56,4 +57,4 @@ scripts/           # lokalna weryfikacja
 
 ## Status
 
-Wersja robocza fundamentu: `0.1.0`. Obecny magazyn jest wyłącznie adapterem pamięciowym do testów i symulacji. Nie jest trwałym, rozproszonym ani produkcyjnym ledgerem.
+Wersja robocza fundamentu: `0.1.0`. SQLite zapewnia trwały, lokalny zapis transakcyjny, ale nie jest jeszcze rozproszonym ledgerem: brakuje łańcucha hashy, podpisów, pełnego runnera migracji i zweryfikowanego procesu kopii/odtwarzania.
