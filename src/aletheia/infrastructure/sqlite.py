@@ -16,17 +16,13 @@ from aletheia.application.ports import (
     IdempotencyConflict,
 )
 from aletheia.domain.evidence import ClaimKind, EvidenceRecord, VerificationStatus
+from aletheia.infrastructure.migrations import SchemaVersionError, apply_schema_migrations
 
 
-_SCHEMA_VERSION = 1
 
 
 class RepositoryClosed(RuntimeError):
     """Raised when an operation is attempted after the connection is closed."""
-
-
-class SchemaVersionError(RuntimeError):
-    """Raised when the database schema is newer than this application supports."""
 
 
 class CorruptLedgerError(RuntimeError):
@@ -65,38 +61,7 @@ class SQLiteEvidenceRepository:
             raise
 
     def _initialize_schema(self) -> None:
-        version = int(self._connection.execute("PRAGMA user_version").fetchone()[0])
-        if version not in (0, _SCHEMA_VERSION):
-            raise SchemaVersionError(
-                f"database schema version {version} is incompatible with supported {_SCHEMA_VERSION}"
-            )
-        self._connection.execute("BEGIN IMMEDIATE")
-        try:
-            self._connection.execute(
-                """CREATE TABLE IF NOT EXISTS evidence_events (
-                    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
-                    idempotency_key TEXT NOT NULL UNIQUE CHECK(length(trim(idempotency_key)) > 0),
-                    record_hash TEXT NOT NULL CHECK(length(record_hash) = 64),
-                    canonical_json TEXT NOT NULL
-                )"""
-            )
-            self._connection.execute(
-                """CREATE TRIGGER IF NOT EXISTS evidence_events_no_update
-                    BEFORE UPDATE ON evidence_events
-                    BEGIN SELECT RAISE(ABORT, 'evidence ledger is append-only'); END"""
-            )
-            self._connection.execute(
-                """CREATE TRIGGER IF NOT EXISTS evidence_events_no_delete
-                    BEFORE DELETE ON evidence_events
-                    BEGIN SELECT RAISE(ABORT, 'evidence ledger is append-only'); END"""
-            )
-            if version == 0:
-                self._connection.execute(f"PRAGMA user_version = {_SCHEMA_VERSION}")
-            self._connection.execute("COMMIT")
-        except Exception:
-            if self._connection.in_transaction:  # pragma: no branch - SQLite may auto-rollback on I/O failure
-                self._connection.execute("ROLLBACK")
-            raise
+        apply_schema_migrations(self._connection)
 
     def _ensure_open(self) -> None:
         if self._closed:
