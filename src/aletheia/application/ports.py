@@ -17,6 +17,8 @@ class AppendResult:
     record_hash: str
     disposition: AppendDisposition
     sequence: int
+    previous_event_hash: str
+    event_hash: str
 
 
 class IdempotencyConflict(RuntimeError):
@@ -31,4 +33,7 @@ class EvidenceRepository(Protocol):
         raise NotImplementedError  # pragma: no cover - structural Protocol method
 
     def list_records(self) -> tuple[EvidenceRecord, ...]:
+        raise NotImplementedError  # pragma: no cover - structural Protocol method
+
+    def list_events(self):
         raise NotImplementedError  # pragma: no cover - structural Protocol method
