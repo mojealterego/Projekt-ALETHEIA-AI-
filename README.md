@@ -15,13 +15,13 @@ Pierwszy pionowy wycinek obejmuje:
 - deterministyczną serializację, kanoniczny JSON i SHA-256;
 - interfejs repozytorium oddzielający domenę od infrastruktury;
 - pamięciowy adapter do symulacji i testów;
-- trwały adapter SQLite w trybie WAL, z transakcjami i wersjonowanymi migracjami v0→v2;
-- blokady SQL UPDATE/DELETE, checksumy migracji, kontrolę migracji v1→v2 i odtworzenie po ponownym otwarciu;
+- trwały adapter SQLite w trybie WAL, z transakcjami i wersjonowanymi migracjami v0→v3;
+- blokady SQL UPDATE/DELETE, checksumy migracji, kontrolę migracji v1/v2→v3 i odtworzenie po ponownym otwarciu;
 - zweryfikowane kopie SQLite oraz odtworzenie do nowej ścieżki bez nadpisywania istniejących plików;
-- globalny łańcuch hashy SHA-256, canonical JSON audit export i niezależny verifier eksportu;
+- globalny łańcuch hashy SHA-256, powiązanie linków z rekordami bazowymi, canonical JSON audit export i niezależny verifier eksportu;
 - podpisane poświadczenia Ed25519 wiążące twierdzenie, wejście, artefakt i build weryfikatora;
 - fail-closed rejestr zaufanych weryfikatorów oraz ponowna walidacja podpisów przy odczycie ledgeru;
-- lokalne testy pozytywne, negatywne, awaryjne, współbieżności i integracji SQLite — 65 testów, 100% pokrycia instrukcji i gałęzi.
+- lokalne testy pozytywne, negatywne, awaryjne, współbieżności i integracji SQLite — 114 testów, 100% pokrycia instrukcji i gałęzi.
 
 ## Granice zaufania
 
@@ -60,8 +60,7 @@ scripts/           # lokalna weryfikacja
 - [Roadmapa](docs/ROADMAP.md)
 - [Model zagrożeń](docs/SECURITY_MODEL.md)
 - [Polityka pochodzenia i statusów](docs/VERIFICATION_POLICY.md)
-- [Polityka pochodzenia i statusów](docs/VERIFICATION_POLICY.md)
 
 ## Status
 
-Wersja robocza fundamentu: `0.1.0`. SQLite zapewnia lokalną trwałość i zweryfikowany backup/restore; polityka statusów używa podpisów Ed25519 i przypiętych kluczy publicznych. To nadal nie jest rozproszony ledger ani produkcyjna infrastruktura kluczy: brakuje globalnego łańcucha hashy, rotacji/unieważniania kluczy, zaufanego czasu atestacji i runnera migracji kolejnych wersji.
+Wersja robocza fundamentu: `0.1.0`. SQLite zapewnia lokalną trwałość, wersjonowane migracje i zweryfikowany backup/restore; zdarzenia są łączone SHA-256 i eksportowane do niezależnego audytu. Rejestr weryfikatorów używa podpisów Ed25519. To nadal nie jest rozproszony ledger ani produkcyjna infrastruktura kluczy: brakuje zewnętrznego zakotwiczenia korzenia, rotacji/unieważniania kluczy, zaufanego czasu atestacji oraz rotacji i awaryjnego odzyskiwania kluczy.
