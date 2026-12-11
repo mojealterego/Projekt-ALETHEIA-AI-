@@ -2,6 +2,7 @@
 
 from aletheia.application.transitions import (
     ClaimAlreadyExists,
+    ConcurrentClaimUpdate,
     ClaimIdentityChanged,
     ClaimLifecycle,
     ClaimNotFound,
@@ -15,6 +16,7 @@ from aletheia.application.verification_policy import (
 
 __all__ = [
     "ClaimAlreadyExists",
+    "ConcurrentClaimUpdate",
     "ClaimIdentityChanged",
     "ClaimLifecycle",
     "ClaimNotFound",
