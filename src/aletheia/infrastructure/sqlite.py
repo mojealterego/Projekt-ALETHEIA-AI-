@@ -16,6 +16,7 @@ from aletheia.application.ports import (
     IdempotencyConflict,
 )
 from aletheia.domain.evidence import ClaimKind, EvidenceRecord, VerificationStatus
+from aletheia.domain.event import EvidenceEvent, GENESIS_EVENT_HASH, verify_event_chain
 from aletheia.infrastructure.migrations import SchemaVersionError, apply_schema_migrations
 
 
@@ -119,7 +120,9 @@ class SQLiteEvidenceRepository:
             self._connection.execute("BEGIN IMMEDIATE")
             try:
                 existing = self._connection.execute(
-                    "SELECT sequence, record_hash FROM evidence_events WHERE idempotency_key = ?",
+                    "SELECT e.sequence, e.record_hash, c.previous_event_hash, c.event_hash "
+                    "FROM evidence_events AS e JOIN evidence_event_chain AS c "
+                    "ON c.sequence = e.sequence WHERE e.idempotency_key = ?",
                     (key,),
                 ).fetchone()
                 if existing is not None:
@@ -131,17 +134,32 @@ class SQLiteEvidenceRepository:
                         record_hash=existing["record_hash"],
                         disposition=AppendDisposition.REPLAYED,
                         sequence=int(existing["sequence"]),
+                        previous_event_hash=existing["previous_event_hash"],
+                        event_hash=existing["event_hash"],
                     )
                 else:
+                    previous = self._connection.execute(
+                        "SELECT event_hash FROM evidence_event_chain ORDER BY sequence DESC LIMIT 1"
+                    ).fetchone()
+                    previous_hash = previous["event_hash"] if previous is not None else GENESIS_EVENT_HASH
                     cursor = self._connection.execute(
                         "INSERT INTO evidence_events (idempotency_key, record_hash, canonical_json) "
                         "VALUES (?, ?, ?)",
                         (key, record.content_hash, record.canonical_json()),
                     )
+                    sequence = int(cursor.lastrowid)
+                    event = EvidenceEvent.create(sequence, key, record, previous_hash)
+                    self._connection.execute(
+                        "INSERT INTO evidence_event_chain (sequence, idempotency_key, record_hash, "
+                        "previous_event_hash, event_hash) VALUES (?, ?, ?, ?, ?)",
+                        (sequence, key, record.content_hash, previous_hash, event.event_hash),
+                    )
                     result = AppendResult(
                         record_hash=record.content_hash,
                         disposition=AppendDisposition.CREATED,
-                        sequence=int(cursor.lastrowid),
+                        sequence=sequence,
+                        previous_event_hash=previous_hash,
+                        event_hash=event.event_hash,
                     )
                 self._connection.execute("COMMIT")
                 return result
@@ -156,7 +174,9 @@ class SQLiteEvidenceRepository:
         with self._lock:
             self._ensure_open()
             row = self._connection.execute(
-                "SELECT sequence, record_hash FROM evidence_events WHERE idempotency_key = ?",
+                "SELECT e.sequence, e.record_hash, c.previous_event_hash, c.event_hash "
+                "FROM evidence_events AS e JOIN evidence_event_chain AS c "
+                "ON c.sequence = e.sequence WHERE e.idempotency_key = ?",
                 (idempotency_key.strip(),),
             ).fetchone()
             if row is None:
@@ -165,15 +185,38 @@ class SQLiteEvidenceRepository:
                 record_hash=row["record_hash"],
                 disposition=AppendDisposition.CREATED,
                 sequence=int(row["sequence"]),
+                previous_event_hash=row["previous_event_hash"],
+                event_hash=row["event_hash"],
             )
 
     def list_records(self) -> tuple[EvidenceRecord, ...]:
+        return tuple(event.record for event in self.list_events())
+
+    def list_events(self) -> tuple[EvidenceEvent, ...]:
         with self._lock:
             self._ensure_open()
             rows = self._connection.execute(
-                "SELECT record_hash, canonical_json FROM evidence_events ORDER BY sequence ASC"
+                "SELECT e.sequence, e.idempotency_key, e.record_hash, e.canonical_json, "
+                "c.previous_event_hash, c.event_hash "
+                "FROM evidence_events AS e JOIN evidence_event_chain AS c ON c.sequence = e.sequence "
+                "ORDER BY e.sequence ASC"
             ).fetchall()
-            return tuple(self._decode_record(row["canonical_json"], row["record_hash"]) for row in rows)
+            events = []
+            for row in rows:
+                record = self._decode_record(row["canonical_json"], row["record_hash"])
+                events.append(EvidenceEvent(
+                    sequence=int(row["sequence"]),
+                    idempotency_key=row["idempotency_key"],
+                    record=record,
+                    previous_event_hash=row["previous_event_hash"],
+                    event_hash=row["event_hash"],
+                ))
+            event_snapshot = tuple(events)
+            verify_event_chain(event_snapshot)
+            event_count = int(self._connection.execute("SELECT COUNT(*) FROM evidence_events").fetchone()[0])
+            if event_count != len(event_snapshot):
+                raise CorruptLedgerError("event chain is missing one or more ledger events")
+            return event_snapshot
 
     def backup_to(self, destination_path: str | Path) -> Path:
         """Create and verify a new backup without overwriting an existing path."""
