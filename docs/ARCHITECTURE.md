@@ -52,7 +52,7 @@ Pierwsza implementacja zawiera:
 - ponowna walidacja wszystkich poświadczeń podczas odczytu przez `EvidenceLedger.records()`;
 - lokalne testy kontraktów, trwałości, kopii, restore, uszkodzeń, podpisów, polityki, błędów transakcji i współbieżności.
 
-SQLite jest adapterem trwałego, lokalnego magazynu. Nie zastępuje jeszcze produkcyjnego rozproszonego ledgeru. Wersja schematu jest kontrolowana przez `PRAGMA user_version`. Kopia jest tworzona przez SQLite Backup API, weryfikowana przez `integrity_check` i porównanie treści, a następnie publikowana atomowo do nowego pliku. Restore odmawia nadpisania celu i weryfikuje przywrócone rekordy. Automatyczny runner migracji kolejnych wersji pozostaje do wykonania.
+SQLite jest adapterem trwałego, lokalnego magazynu. Nie zastępuje jeszcze produkcyjnego rozproszonego ledgeru. Wersja schematu jest kontrolowana przez `PRAGMA user_version`; rejestr migracji przechowuje identyfikator i SHA-256 każdej wersji oraz blokuje modyfikację historii. Bieżące migracje prowadzą od świeżej bazy v0 do v2, a rozpoznany legacy v1 przechodzi do v2 z zachowaniem rekordów. Nieznany/zmodyfikowany schemat zatrzymuje start. Kopia jest tworzona przez SQLite Backup API, weryfikowana przez `integrity_check` i porównanie treści, a następnie publikowana atomowo do nowego pliku. Restore odmawia nadpisania celu i weryfikuje przywrócone rekordy. Przyszłe wersje wymagają dodania nowego, niezmiennego wpisu migracji.
 
 ## Kontrakt EvidenceRecord
 
