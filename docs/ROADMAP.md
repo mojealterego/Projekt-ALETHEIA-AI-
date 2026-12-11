@@ -1,0 +1,77 @@
+# Roadmapa ALETHEIA
+
+Zasada wykonania: punkt po punkcie, bez przeskakiwania warunków akceptacji. Zakończenie punktu wymaga kodu, testów i udokumentowanego wyniku. Statusy opisują stan repozytorium, nie deklaracje planowanej pracy.
+
+## Etap 0 — repozytorium i inwentaryzacja
+
+- [x] Potwierdzenie pustego repozytorium i gałęzi docelowej `main`.
+- [x] Ustalenie granic trzech projektów źródłowych.
+- [x] Udokumentowanie ograniczeń zaufania i ryzyk integracji.
+- [x] Pierwszy commit oraz lokalny skrypt weryfikacyjny.
+
+## Etap 1 — kontrakt wiedzy i Evidence Ledger
+
+- [x] 1.1 Typy twierdzeń oraz statusów.
+- [x] 1.2 Niezmienny rekord dowodowy.
+- [x] 1.3 Kanonikalizacja danych i SHA-256 rekordu.
+- [x] 1.4 Port repozytorium oddzielający domenę od infrastruktury.
+- [x] 1.5 Pamięciowy magazyn append-only z blokadą współbieżności.
+- [x] 1.6 Idempotencja i konflikt przy ponownym użyciu klucza.
+- [x] 1.7 Testy jednostkowe pierwszego pionowego wycinka.
+- [ ] 1.8 Polityka pochodzenia i autoryzacji statusów weryfikacji.
+- [ ] 1.9 Trwały ledger transakcyjny, migracje i odtwarzanie po awarii.
+- [ ] 1.10 Łańcuch hashy, podpisy, kontrola replay i eksport audytowy.
+- [ ] 1.11 Kontrakty przejść statusów i testy właściwościowe.
+
+## Etap 2 — Problem Compiler i wspólny format zadań
+
+- [ ] Kanoniczny model zadania, teorii, zakresu i warunków stopu.
+- [ ] Parsowanie danych wejściowych i walidacja granic.
+- [ ] Idempotentny plan wykonania i jego hash.
+- [ ] Tryb lokalny oraz serializacja do replay.
+- [ ] Testy parsera, fuzzing i testy błędnych/niekompletnych danych.
+
+## Etap 3 — adaptery źródeł wiedzy
+
+- [ ] Adapter New-Math-Engine z kontrolą wersji i artefaktów.
+- [ ] Adapter TRS z typowaniem wyników skończonych, numerycznych i warunkowych.
+- [ ] Adapter taksonomii matematyki z jawnym rozróżnieniem MSC/autorskich poziomów.
+- [ ] Testy kontraktowe, fixtures i symulacje awarii/offline.
+- [ ] Brak automatycznej promocji statusu przy niepełnym artefakcie.
+
+## Etap 4 — Proof Core
+
+- [ ] Port weryfikatora formalnego i kontrakty backendów.
+- [ ] Izolacja procesu, limity CPU/pamięci/czasu i sandbox wejść.
+- [ ] Adapter Lean.
+- [ ] Adapter Rocq/Coq.
+- [ ] Niezależne replay i weryfikacja skrótów artefaktów.
+- [ ] Testy soundness granic adaptera i negatywne fixtures.
+
+## Etap 5 — Discovery i Adversarial Research
+
+- [ ] Generator hipotez z rozdzieleniem od statusu prawdy.
+- [ ] Generator kontrprzykładów i prób falsyfikacji.
+- [ ] Rejestr założeń, zależności i luk.
+- [ ] Ocena niezależności modeli/weryfikatorów.
+- [ ] Kontrolowane eksperymenty numeryczne i raport niepewności.
+
+## Etap 6 — orkiestracja i interfejs odpowiedzi
+
+- [ ] Planner i kolejka zadań.
+- [ ] Stany Idle/Loading/Success/Empty/Error dla interfejsów.
+- [ ] Proof-Carrying Answer z cytowanym źródłem i ograniczeniami.
+- [ ] API/CLI, uprawnienia, audyt i redakcja sekretów.
+- [ ] Telemetria p50/p95/p99, pamięć i koszty obliczeń.
+
+## Etap 7 — gotowość produkcyjna
+
+- [ ] Trwałość, kopie, odtwarzanie, migracje i testy awarii.
+- [ ] Własny lokalny runner CI, macierz wersji i raport pokrycia krytycznej logiki.
+- [ ] Testy integracyjne, E2E, współbieżności, injection i chaos.
+- [ ] Polityka aktualizacji backendów i rollback.
+- [ ] Przegląd bezpieczeństwa i jawna lista pozostałych ryzyk.
+
+## Kryterium ukończenia
+
+Punkt nie jest ukończony przez samo dodanie pliku lub klasy. Wymaga działającej implementacji, testu pozytywnego, testów negatywnych i brzegowych, dokumentacji kontraktu oraz odtwarzalnego wyniku weryfikacji. Etap produkcyjny dodatkowo wymaga testów integracyjnych i symulacji awarii.
