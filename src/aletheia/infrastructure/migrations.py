@@ -269,13 +269,18 @@ def _verify_history(connection: sqlite3.Connection, current_version: int) -> Non
             if definition is None or operation not in definition or "RAISE(ABORT" not in definition:
                 raise MigrationIntegrityError("evidence event hash chain append-only triggers are missing or invalid")
         previous_hash = GENESIS_EVENT_HASH
-        chain_rows = connection.execute(
-            "SELECT sequence, idempotency_key, record_hash, previous_event_hash, event_hash "
-            "FROM evidence_event_chain ORDER BY sequence ASC"
-        ).fetchall()
+        chain_count = int(connection.execute("SELECT COUNT(*) FROM evidence_event_chain").fetchone()[0])
         event_count = int(connection.execute("SELECT COUNT(*) FROM evidence_events").fetchone()[0])
-        if len(chain_rows) != event_count:
+        if chain_count != event_count:
             raise MigrationIntegrityError("evidence event hash chain length does not match event ledger")
+        chain_rows = connection.execute(
+            "SELECT c.sequence, c.idempotency_key, c.record_hash, c.previous_event_hash, c.event_hash, "
+            "e.idempotency_key AS event_idempotency_key, e.record_hash AS event_record_hash "
+            "FROM evidence_event_chain AS c JOIN evidence_events AS e ON e.sequence = c.sequence "
+            "ORDER BY c.sequence ASC"
+        ).fetchall()
+        if len(chain_rows) != event_count:
+            raise MigrationIntegrityError("evidence event hash chain contains an orphaned entry")
         for expected_sequence, row in enumerate(chain_rows, start=1):
             sequence = int(row["sequence"])
             expected_hash = compute_event_hash(
@@ -283,9 +288,11 @@ def _verify_history(connection: sqlite3.Connection, current_version: int) -> Non
             )
             if (
                 sequence != expected_sequence
-                or row["previous_event_hash"] != previous_hash
-                or row["event_hash"] != expected_hash
+                or row["idempotency_key"] != row["event_idempotency_key"]
+                or row["record_hash"] != row["event_record_hash"]
             ):
+                raise MigrationIntegrityError("evidence event hash chain row does not match its base event")
+            if row["previous_event_hash"] != previous_hash or row["event_hash"] != expected_hash:
                 raise MigrationIntegrityError("evidence event hash chain integrity check failed")
             previous_hash = expected_hash
 
