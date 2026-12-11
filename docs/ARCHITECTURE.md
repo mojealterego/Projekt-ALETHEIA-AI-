@@ -45,9 +45,11 @@ Pierwsza implementacja zawiera:
 - `InMemoryEvidenceRepository` do testów i symulacji;
 - `SQLiteEvidenceRepository` z WAL, transakcją `BEGIN IMMEDIATE`, ograniczeniem UNIQUE i idempotencją;
 - triggery zabraniające UPDATE/DELETE oraz kontrolę kanonicznego JSON i skrótu podczas odczytu;
-- lokalne testy kontraktów, odtwarzania po ponownym otwarciu i współbieżności.
+- kopie przez SQLite Backup API, kontrola `integrity_check`, porównanie wszystkich rekordów oraz atomowa publikacja nowego pliku bez nadpisania istniejącego celu;
+- restore do nowej ścieżki z ponowną kontrolą rekordów;
+- lokalne testy kontraktów, odtwarzania po ponownym otwarciu, kopii, restore, uszkodzeń, błędów transakcji i współbieżności.
 
-SQLite jest adapterem trwałego, lokalnego magazynu. Nie zastępuje jeszcze produkcyjnego rozproszonego ledgeru. Wersja schematu jest kontrolowana przez `PRAGMA user_version`; automatyczny runner migracji kolejnych wersji i procedura backup/restore pozostają do wykonania.
+SQLite jest adapterem trwałego, lokalnego magazynu. Nie zastępuje jeszcze produkcyjnego rozproszonego ledgeru. Wersja schematu jest kontrolowana przez `PRAGMA user_version`. Kopia jest tworzona przez SQLite Backup API, weryfikowana przez `integrity_check` i porównanie treści, a następnie publikowana atomowo do nowego pliku. Restore odmawia nadpisania celu i weryfikuje przywrócone rekordy. Automatyczny runner migracji kolejnych wersji pozostaje do wykonania.
 
 ## Kontrakt EvidenceRecord
 
