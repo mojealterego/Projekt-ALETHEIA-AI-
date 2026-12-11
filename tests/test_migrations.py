@@ -1,0 +1,399 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from pathlib import Path
+import sqlite3
+import tempfile
+import unittest
+
+from aletheia.domain.evidence import ClaimKind, EvidenceRecord, VerificationStatus
+from aletheia.infrastructure.migrations import (
+    MIGRATIONS,
+    Migration,
+    MigrationIntegrityError,
+    SchemaVersionError,
+    _apply_migration,
+    _ensure_migration_history,
+    _record_legacy_v1,
+    _verify_history,
+    apply_schema_migrations,
+)
+from aletheia.infrastructure.sqlite import SQLiteEvidenceRepository
+
+
+class MigrationTests(unittest.TestCase):
+    @staticmethod
+    def make_record() -> EvidenceRecord:
+        return EvidenceRecord(
+            claim_id="migration.claim",
+            statement="A preserved evidence event",
+            kind=ClaimKind.DEFINITION,
+            status=VerificationStatus.OPEN,
+            producer="migration-test",
+            occurred_at=datetime(2026, 12, 11, 12, 0, tzinfo=timezone.utc),
+        )
+
+    @staticmethod
+    def create_legacy_v1(
+        database: str | Path,
+        *,
+        with_table: bool = True,
+        with_triggers: bool = True,
+        correct_columns: bool = True,
+        include_unique_key: bool = True,
+        valid_trigger_definitions: bool = True,
+        record: EvidenceRecord | None = None,
+    ) -> None:
+        connection = sqlite3.connect(database)
+        try:
+            if with_table:
+                if correct_columns:
+                    unique_constraint = "UNIQUE" if include_unique_key else ""
+                    connection.execute(
+                        f"""CREATE TABLE evidence_events (
+                            sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                            idempotency_key TEXT NOT NULL {unique_constraint} CHECK(length(trim(idempotency_key)) > 0),
+                            record_hash TEXT NOT NULL CHECK(length(record_hash) = 64),
+                            canonical_json TEXT NOT NULL
+                        )"""
+                    )
+                else:
+                    connection.execute("CREATE TABLE evidence_events (id INTEGER PRIMARY KEY)")
+                if with_triggers and correct_columns:
+                    connection.execute(
+                        """CREATE TRIGGER evidence_events_no_update BEFORE UPDATE ON evidence_events
+                           BEGIN SELECT RAISE(ABORT, 'evidence ledger is append-only'); END"""
+                        if valid_trigger_definitions else "CREATE TRIGGER evidence_events_no_update BEFORE UPDATE ON evidence_events BEGIN SELECT 1; END"
+                    )
+                    connection.execute(
+                        """CREATE TRIGGER evidence_events_no_delete BEFORE DELETE ON evidence_events
+                           BEGIN SELECT RAISE(ABORT, 'evidence ledger is append-only'); END"""
+                        if valid_trigger_definitions else "CREATE TRIGGER evidence_events_no_delete BEFORE DELETE ON evidence_events BEGIN SELECT 1; END"
+                    )
+                if record is not None and correct_columns:
+                    connection.execute(
+                        "INSERT INTO evidence_events(idempotency_key, record_hash, canonical_json) VALUES (?, ?, ?)",
+                        ("legacy-key", record.content_hash, record.canonical_json()),
+                    )
+            connection.execute("PRAGMA user_version = 1")
+            connection.commit()
+        finally:
+            connection.close()
+
+    def test_fresh_database_runs_all_migrations_and_verifies_checksums(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "fresh.sqlite3"
+            with SQLiteEvidenceRepository(database):
+                pass
+            connection = sqlite3.connect(database)
+            connection.row_factory = sqlite3.Row
+            try:
+                self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 2)
+                rows = connection.execute(
+                    "SELECT version, migration_id, checksum, applied_at FROM schema_migrations ORDER BY version"
+                ).fetchall()
+                self.assertEqual(len(rows), len(MIGRATIONS))
+                self.assertEqual([row["checksum"] for row in rows], [m.checksum for m in MIGRATIONS])
+                self.assertTrue(all(row["applied_at"].endswith("Z") for row in rows))
+                index = connection.execute(
+                    "SELECT 1 FROM sqlite_schema WHERE type='index' AND name='evidence_events_hash_idx'"
+                ).fetchone()
+                self.assertIsNotNone(index)
+            finally:
+                connection.close()
+
+    def test_legacy_v1_database_is_upgraded_without_losing_records(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "legacy.sqlite3"
+            record = self.make_record()
+            self.create_legacy_v1(database, record=record)
+            with SQLiteEvidenceRepository(database) as upgraded:
+                self.assertEqual(upgraded.list_records(), (record,))
+            connection = sqlite3.connect(database)
+            try:
+                self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 2)
+                self.assertEqual(connection.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0], 2)
+            finally:
+                connection.close()
+
+    def test_current_database_open_is_idempotent(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "current.sqlite3"
+            with SQLiteEvidenceRepository(database):
+                pass
+            with SQLiteEvidenceRepository(database):
+                pass
+            connection = sqlite3.connect(database)
+            try:
+                self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 2)
+                self.assertEqual(connection.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0], 2)
+            finally:
+                connection.close()
+
+    def test_future_and_negative_schema_versions_are_rejected(self) -> None:
+        for version in (-1, 3):
+            with self.subTest(version=version), tempfile.TemporaryDirectory() as directory:
+                database = Path(directory) / "unsupported.sqlite3"
+                connection = sqlite3.connect(database)
+                connection.execute(f"PRAGMA user_version = {version}")
+                connection.close()
+                with self.assertRaises(SchemaVersionError):
+                    SQLiteEvidenceRepository(database)
+
+    def test_versioned_database_without_history_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "missing-history.sqlite3"
+            connection = sqlite3.connect(database)
+            connection.execute("PRAGMA user_version = 2")
+            connection.close()
+            with self.assertRaisesRegex(MigrationIntegrityError, "history is missing"):
+                SQLiteEvidenceRepository(database)
+
+    def test_legacy_schema_without_table_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "missing-events.sqlite3"
+            self.create_legacy_v1(database, with_table=False)
+            with self.assertRaisesRegex(MigrationIntegrityError, "missing evidence_events"):
+                SQLiteEvidenceRepository(database)
+
+    def test_legacy_schema_with_wrong_columns_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "wrong-columns.sqlite3"
+            self.create_legacy_v1(database, correct_columns=False)
+            with self.assertRaisesRegex(MigrationIntegrityError, "columns do not match"):
+                SQLiteEvidenceRepository(database)
+
+    def test_legacy_schema_with_invalid_column_constraints_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "invalid-column-constraints.sqlite3"
+            connection = sqlite3.connect(database)
+            connection.execute(
+                """CREATE TABLE evidence_events (
+                    sequence INTEGER NOT NULL,
+                    idempotency_key TEXT NOT NULL UNIQUE,
+                    record_hash TEXT NOT NULL,
+                    canonical_json TEXT
+                )"""
+            )
+            connection.execute("CREATE TRIGGER evidence_events_no_update BEFORE UPDATE ON evidence_events BEGIN SELECT RAISE(ABORT, 'append-only'); END")
+            connection.execute("CREATE TRIGGER evidence_events_no_delete BEFORE DELETE ON evidence_events BEGIN SELECT RAISE(ABORT, 'append-only'); END")
+            connection.execute("PRAGMA user_version = 1")
+            connection.close()
+            with self.assertRaisesRegex(MigrationIntegrityError, "constraints do not match"):
+                SQLiteEvidenceRepository(database)
+
+    def test_legacy_schema_without_unique_idempotency_constraint_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "missing-unique.sqlite3"
+            self.create_legacy_v1(database, include_unique_key=False)
+            connection = sqlite3.connect(database)
+            connection.execute("CREATE INDEX evidence_events_record_hash_non_unique ON evidence_events(record_hash)")
+            connection.execute("CREATE UNIQUE INDEX evidence_events_unique_record_hash ON evidence_events(record_hash)")
+            connection.commit()
+            connection.close()
+            with self.assertRaisesRegex(MigrationIntegrityError, "uniqueness constraint is missing"):
+                SQLiteEvidenceRepository(database)
+
+    def test_legacy_schema_with_forged_trigger_definitions_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "invalid-triggers.sqlite3"
+            self.create_legacy_v1(database, valid_trigger_definitions=False)
+            with self.assertRaisesRegex(MigrationIntegrityError, "missing or invalid"):
+                SQLiteEvidenceRepository(database)
+
+    def test_missing_migration_history_guards_are_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "missing-history-trigger.sqlite3"
+            with SQLiteEvidenceRepository(database):
+                pass
+            connection = sqlite3.connect(database)
+            try:
+                connection.execute("DROP TRIGGER schema_migrations_no_delete")
+                connection.commit()
+            finally:
+                connection.close()
+            with self.assertRaisesRegex(MigrationIntegrityError, "append-only triggers are missing"):
+                SQLiteEvidenceRepository(database)
+
+    def test_legacy_schema_without_append_only_triggers_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "missing-triggers.sqlite3"
+            self.create_legacy_v1(database, with_triggers=False)
+            with self.assertRaisesRegex(MigrationIntegrityError, "triggers are missing"):
+                SQLiteEvidenceRepository(database)
+
+    def test_migration_history_is_append_only(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "history.sqlite3"
+            with SQLiteEvidenceRepository(database):
+                pass
+            connection = sqlite3.connect(database)
+            try:
+                with self.assertRaisesRegex(sqlite3.IntegrityError, "migration history is append-only"):
+                    connection.execute("UPDATE schema_migrations SET checksum = '0' WHERE version = 1")
+                with self.assertRaisesRegex(sqlite3.IntegrityError, "migration history is append-only"):
+                    connection.execute("DELETE FROM schema_migrations WHERE version = 1")
+            finally:
+                connection.close()
+
+    def test_changed_migration_checksum_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "changed-checksum.sqlite3"
+            with SQLiteEvidenceRepository(database):
+                pass
+            connection = sqlite3.connect(database)
+            try:
+                connection.execute("DROP TRIGGER schema_migrations_no_update")
+                connection.execute("DROP TRIGGER schema_migrations_no_delete")
+                connection.execute("UPDATE schema_migrations SET checksum = ? WHERE version = 1", ("0" * 64,))
+                connection.execute("CREATE TRIGGER schema_migrations_no_update BEFORE UPDATE ON schema_migrations BEGIN SELECT RAISE(ABORT, 'migration history is append-only'); END")
+                connection.execute("CREATE TRIGGER schema_migrations_no_delete BEFORE DELETE ON schema_migrations BEGIN SELECT RAISE(ABORT, 'migration history is append-only'); END")
+                connection.commit()
+            finally:
+                connection.close()
+            with self.assertRaisesRegex(MigrationIntegrityError, "checksum or identity"):
+                SQLiteEvidenceRepository(database)
+
+    def test_missing_migration_history_row_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "missing-row.sqlite3"
+            with SQLiteEvidenceRepository(database):
+                pass
+            connection = sqlite3.connect(database)
+            try:
+                connection.execute("DROP TRIGGER schema_migrations_no_update")
+                connection.execute("DROP TRIGGER schema_migrations_no_delete")
+                connection.execute("DELETE FROM schema_migrations WHERE version = 1")
+                connection.execute("CREATE TRIGGER schema_migrations_no_update BEFORE UPDATE ON schema_migrations BEGIN SELECT RAISE(ABORT, 'migration history is append-only'); END")
+                connection.execute("CREATE TRIGGER schema_migrations_no_delete BEFORE DELETE ON schema_migrations BEGIN SELECT RAISE(ABORT, 'migration history is append-only'); END")
+                connection.commit()
+            finally:
+                connection.close()
+            with self.assertRaisesRegex(MigrationIntegrityError, "history length"):
+                SQLiteEvidenceRepository(database)
+
+    def test_version_zero_with_conflicting_metadata_view_rolls_back(self) -> None:
+        connection = sqlite3.connect(":memory:")
+        connection.execute("CREATE VIEW schema_migrations AS SELECT 1 AS version")
+        with self.assertRaises(sqlite3.OperationalError):
+            apply_schema_migrations(connection)
+        self.assertFalse(connection.in_transaction)
+        self.assertEqual(
+            connection.execute("SELECT type FROM sqlite_schema WHERE name='schema_migrations'").fetchone()[0],
+            "view",
+        )
+        connection.close()
+
+    def test_migration_statement_failure_rolls_back_all_statements(self) -> None:
+        connection = sqlite3.connect(":memory:")
+        connection.execute("CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY)")
+        migration = Migration(1, "test_broken_migration", ("CREATE TABLE transient_table (id INTEGER)", "NOT SQL"))
+        with self.assertRaises(sqlite3.OperationalError):
+            _apply_migration(connection, migration)
+        self.assertFalse(connection.in_transaction)
+        self.assertIsNone(
+            connection.execute(
+                "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='transient_table'"
+            ).fetchone()
+        )
+        self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 0)
+        connection.close()
+
+    def test_migration_checksum_is_deterministic(self) -> None:
+        migration = Migration(10, "stable", ("CREATE TABLE a(id INTEGER)", "CREATE INDEX i ON a(id)"))
+        self.assertEqual(migration.checksum, migration.checksum)
+        self.assertNotEqual(
+            migration.checksum,
+            Migration(10, "stable", ("CREATE TABLE a(id INTEGER)",)).checksum,
+        )
+
+    def test_verify_history_rejects_missing_table(self) -> None:
+        connection = sqlite3.connect(":memory:")
+        with self.assertRaisesRegex(MigrationIntegrityError, "table is missing"):
+            _verify_history(connection, 0)
+        connection.close()
+
+    def test_exception_cleanup_handles_sqlite_automatic_rollback(self) -> None:
+        class AutoRollbackConnection:
+            def __init__(self, wrapped: sqlite3.Connection, failing_prefix: str) -> None:
+                self.wrapped = wrapped
+                self.failing_prefix = failing_prefix
+
+            @property
+            def in_transaction(self) -> bool:
+                return self.wrapped.in_transaction
+
+            def execute(self, statement: str, parameters=()):
+                if statement.startswith(self.failing_prefix):
+                    if self.wrapped.in_transaction:
+                        self.wrapped.execute("ROLLBACK")
+                    raise sqlite3.OperationalError("simulated automatic rollback")
+                return self.wrapped.execute(statement, parameters)
+
+        history_connection = sqlite3.connect(":memory:")
+        with self.assertRaisesRegex(sqlite3.OperationalError, "automatic rollback"):
+            _ensure_migration_history(
+                AutoRollbackConnection(history_connection, "CREATE TABLE IF NOT EXISTS schema_migrations")
+            )  # type: ignore[arg-type]
+        self.assertFalse(history_connection.in_transaction)
+        history_connection.close()
+
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "legacy-auto-rollback.sqlite3"
+            self.create_legacy_v1(database)
+            connection = sqlite3.connect(database)
+            _ensure_migration_history(connection)
+            with self.assertRaisesRegex(sqlite3.OperationalError, "automatic rollback"):
+                _record_legacy_v1(
+                    AutoRollbackConnection(connection, "INSERT INTO schema_migrations")
+                )  # type: ignore[arg-type]
+            self.assertFalse(connection.in_transaction)
+            self.assertEqual(connection.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0], 0)
+            connection.close()
+
+        migration_connection = sqlite3.connect(":memory:")
+        migration_connection.execute("CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY)")
+        migration = Migration(1, "automatic_rollback", ("CREATE TABLE never_created(id INTEGER)",))
+        with self.assertRaisesRegex(sqlite3.OperationalError, "automatic rollback"):
+            _apply_migration(
+                AutoRollbackConnection(migration_connection, "CREATE TABLE never_created"),
+                migration,
+            )  # type: ignore[arg-type]
+        self.assertFalse(migration_connection.in_transaction)
+        self.assertIsNone(
+            migration_connection.execute(
+                "SELECT 1 FROM sqlite_schema WHERE name='never_created'"
+            ).fetchone()
+        )
+        migration_connection.close()
+
+    def test_legacy_history_insert_failure_rolls_back(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "legacy-insert-fail.sqlite3"
+            self.create_legacy_v1(database)
+            raw_connection = sqlite3.connect(database)
+
+            class FailingConnection:
+                def __init__(self, wrapped: sqlite3.Connection) -> None:
+                    self.wrapped = wrapped
+
+                @property
+                def in_transaction(self) -> bool:
+                    return self.wrapped.in_transaction
+
+                def execute(self, statement: str, parameters=()):
+                    if statement.startswith("INSERT INTO schema_migrations"):
+                        raise sqlite3.OperationalError("simulated migration history write failure")
+                    return self.wrapped.execute(statement, parameters)
+
+            _ensure_migration_history(raw_connection)
+            wrapped = FailingConnection(raw_connection)
+            with self.assertRaisesRegex(sqlite3.OperationalError, "simulated"):
+                _record_legacy_v1(wrapped)  # type: ignore[arg-type]
+            self.assertFalse(raw_connection.in_transaction)
+            self.assertEqual(raw_connection.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0], 0)
+            raw_connection.close()
+
+
+if __name__ == "__main__":
+    unittest.main()
