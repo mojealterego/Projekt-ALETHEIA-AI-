@@ -18,12 +18,14 @@ Pierwszy pionowy wycinek obejmuje:
 - trwały adapter SQLite w trybie WAL z transakcjami i unikalnymi kluczami idempotencji;
 - blokady SQL UPDATE/DELETE, walidację skrótu przy odczycie i odtworzenie po ponownym otwarciu;
 - zweryfikowane kopie SQLite oraz odtworzenie do nowej ścieżki bez nadpisywania istniejących plików;
-- lokalne testy pozytywne, negatywne, awaryjne i współbieżności — 38 testów, 100% pokrycia instrukcji i gałęzi.
+- podpisane poświadczenia Ed25519 wiążące twierdzenie, wejście, artefakt i build weryfikatora;
+- fail-closed rejestr zaufanych weryfikatorów oraz ponowna walidacja podpisów przy odczycie ledgeru;
+- lokalne testy pozytywne, negatywne, awaryjne, współbieżności i integracji SQLite — 65 testów, 100% pokrycia instrukcji i gałęzi.
 
 ## Granice zaufania
 
 - `CONJECTURE`, `NUMERICAL`, `EXACT_FINITE`, `INTERVAL_CERTIFIED` i `THEOREM` są odrębnymi typami twierdzeń; nie wolno utożsamiać obliczenia skończonego z dowodem ogólnym.
-- `FORMALLY_CHECKED` i `INDEPENDENTLY_CHECKED` są deklaracjami stanu weryfikacji, a nie dekoracją. Produkcyjny system będzie mógł je nadawać wyłącznie na podstawie zweryfikowanych artefaktów i polityki danego backendu.
+- `FORMALLY_CHECKED`, `INDEPENDENTLY_CHECKED` i `REFUTED` wymagają podpisanych poświadczeń z przypiętych kluczy publicznych Ed25519; domyślna konfiguracja odrzuca te statusy.
 - Analogiczne relacje, korelacje numeryczne i hipotezy warunkowe nie stają się implikacjami logicznymi.
 - Zmiana statusu ma być nowym zdarzeniem w ledgerze, a nie nadpisaniem historii.
 
@@ -55,7 +57,8 @@ scripts/           # lokalna weryfikacja
 - [Granice integracji z projektami źródłowymi](docs/INTEGRATION_BOUNDARIES.md)
 - [Roadmapa](docs/ROADMAP.md)
 - [Model zagrożeń](docs/SECURITY_MODEL.md)
+- [Polityka pochodzenia i statusów](docs/VERIFICATION_POLICY.md)
 
 ## Status
 
-Wersja robocza fundamentu: `0.1.0`. SQLite zapewnia trwały, lokalny zapis transakcyjny oraz zweryfikowany backup/restore. To nadal nie jest rozproszony ledger: brakuje łańcucha hashy, podpisów, polityki pochodzenia statusów i runnera migracji kolejnych wersji.
+Wersja robocza fundamentu: `0.1.0`. SQLite zapewnia lokalną trwałość i zweryfikowany backup/restore; polityka statusów używa podpisów Ed25519 i przypiętych kluczy publicznych. To nadal nie jest rozproszony ledger ani produkcyjna infrastruktura kluczy: brakuje globalnego łańcucha hashy, rotacji/unieważniania kluczy, zaufanego czasu atestacji i runnera migracji kolejnych wersji.
