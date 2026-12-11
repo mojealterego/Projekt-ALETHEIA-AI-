@@ -19,8 +19,8 @@ Wejście użytkownika, dokumenty zewnętrzne, wyniki modeli, logi repozytoriów 
 | Prompt injection w źródłach | Źródła jako dane; brak wykonywania instrukcji znalezionych w treści |
 | Fałszywy status dowodu | Status nadawany przez politykę na podstawie artefaktu i pochodzenia |
 | Kolizja/ponowne użycie klucza | SHA-256 treści i twardy konflikt idempotency key |
-| Wyścigi przy zapisie | Atomowa sekcja krytyczna; test współbieżny |
-| Manipulacja historią | Ledger append-only, docelowo hash-chain i podpis |
+| Wyścigi przy zapisie | Atomowa sekcja krytyczna, transakcja SQLite i testy wielowątkowe |
+| Manipulacja historią | Ledger append-only, triggery UPDATE/DELETE, docelowo hash-chain i podpis |
 | Sekrety w logach | Redakcja przed logowaniem; brak sekretów w modelu domenowym |
 | Złośliwy artefakt | Walidacja formatu, limity rozmiaru, izolowany proces |
 | Nieograniczone obliczenia | Limity czasu, pamięci i liczby kroków |
@@ -33,7 +33,9 @@ Metadane rekordu są przyjmowane jako obiekt JSON, a nie dowolny fragment tekstu
 
 ## Obecne ograniczenia implementacji
 
-Pamięciowy adapter jest bezpieczny współbieżnie w obrębie jednego procesu, ale nie zapewnia trwałości po restarcie, blokad międzyprocesowych, uwierzytelniania, autoryzacji, szyfrowania ani odporności na administratora hosta. Hash SHA-256 identyfikuje treść, lecz bez podpisu nie uwierzytelnia autora. Nie należy używać tego adaptera do przechowywania produkcyjnych dowodów.
+Pamięciowy adapter jest bezpieczny współbieżnie w obrębie jednego procesu, ale nie zapewnia trwałości po restarcie. SQLite zapewnia trwały, transakcyjny magazyn lokalny, ograniczenia UNIQUE, WAL, blokady UPDATE/DELETE i kontrolę skrótu przy odczycie. Triggery chronią przed przypadkową modyfikacją, ale administrator pliku bazy może je usunąć; nie są granicą bezpieczeństwa wobec uprzywilejowanego operatora. Brakuje szyfrowania, uwierzytelniania, autoryzacji, podpisów, łańcucha hashy, forward-migracji i zweryfikowanego backup/restore.
+
+Hash SHA-256 identyfikuje treść, lecz bez podpisu nie uwierzytelnia autora. Nie należy traktować obecnego magazynu jako odpornego na administratora hosta ani używać go jako jedynego repozytorium produkcyjnych dowodów.
 
 ## Minimalne reguły operacyjne
 
