@@ -46,9 +46,25 @@ def _string_tuple(values: tuple[str, ...], field_name: str) -> tuple[str, ...]:
 def _canonical_metadata(value: str) -> str:
     if not isinstance(value, str):
         raise ValueError("metadata_json must be a JSON string")
+
+    def unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        result: dict[str, Any] = {}
+        for key, item in pairs:
+            if key in result:
+                raise ValueError("metadata_json must not contain duplicate object keys")
+            result[key] = item
+        return result
+
+    def reject_non_finite(token: str) -> None:
+        raise ValueError(f"metadata_json must not contain non-finite value: {token}")
+
     try:
-        parsed: Any = json.loads(value)
-    except (json.JSONDecodeError, TypeError) as exc:
+        parsed: Any = json.loads(
+            value,
+            object_pairs_hook=unique_object,
+            parse_constant=reject_non_finite,
+        )
+    except (json.JSONDecodeError, TypeError, RecursionError) as exc:
         raise ValueError("metadata_json must contain valid JSON") from exc
     if not isinstance(parsed, dict):
         raise ValueError("metadata_json must encode a JSON object")
@@ -60,7 +76,7 @@ def _canonical_metadata(value: str) -> str:
             separators=(",", ":"),
             allow_nan=False,
         )
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, RecursionError) as exc:
         raise ValueError("metadata_json must contain finite JSON values") from exc
 
 
