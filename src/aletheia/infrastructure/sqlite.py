@@ -26,7 +26,7 @@ class RepositoryClosed(RuntimeError):
 
 
 class SchemaVersionError(RuntimeError):
-    """Raised when the database schema is incompatible with this application."""
+    """Raised when the database schema is newer than this application supports."""
 
 
 class CorruptLedgerError(RuntimeError):
