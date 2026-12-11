@@ -17,7 +17,7 @@ Zasada wykonania: punkt po punkcie, bez przeskakiwania warunków akceptacji. Zak
 - [x] 1.4 Port repozytorium oddzielający domenę od infrastruktury.
 - [x] 1.5 Pamięciowy magazyn append-only z blokadą współbieżności.
 - [x] 1.6 Idempotencja i konflikt przy ponownym użyciu klucza.
-- [x] 1.7 Testy całego pakietu — 86 testów, 100% pokrycia instrukcji i gałęzi w lokalnym runnerze.
+- [x] 1.7 Testy całego pakietu — 111 testów, 100% pokrycia instrukcji i gałęzi w lokalnym runnerze.
 - [x] 1.8a Rejestr zaufanych weryfikatorów z przypiętymi kluczami publicznymi Ed25519.
 - [x] 1.8b Podpisane atestacje obejmujące claim/input/artifact hash, wersję, build i wynik.
 - [x] 1.8c Fail-closed autoryzacja statusów FORMALLY_CHECKED / INDEPENDENTLY_CHECKED / REFUTED.
@@ -32,7 +32,12 @@ Zasada wykonania: punkt po punkcie, bez przeskakiwania warunków akceptacji. Zak
 - [x] 1.9g Walidacja schematu legacy, blokady historii, rollback błędnej migracji i testy uszkodzonej historii.
 - [ ] 1.9h Procedura migracji do przyszłych schematów, backup pre-migration i udokumentowany operator recovery.
 - [x] 1.10a Podpisy Ed25519 poszczególnych atestacji weryfikatorów.
-- [ ] 1.10b Globalny łańcuch hashy zdarzeń, rejestr replay, transparentny eksport audytowy i rotacja kluczy.
+- [x] 1.10b1 Łańcuch zdarzeń SHA-256 z domenowo separowanym payloadem i genesis anchor.
+- [x] 1.10b2 Atomowy append rekordu i linku łańcucha w jednej transakcji SQLite.
+- [x] 1.10b3 Backfill historii v1/v2 podczas migracji schematu v3.
+- [x] 1.10b4 Kanoniczny eksport audit JSON i niezależna weryfikacja poza bazą.
+- [x] 1.10b5 Testy modyfikacji hashy, usunięcia wpisu, braku linku, replay i spójności adapterów.
+- [ ] 1.10c Zewnętrzny root anchoring/transparency log, replay registry i rotacja kluczy.
 - [ ] 1.11 Kontrakty przejść statusów i testy właściwościowe.
 
 ## Etap 2 — Problem Compiler i wspólny format zadań
