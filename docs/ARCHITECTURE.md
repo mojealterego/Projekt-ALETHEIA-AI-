@@ -43,6 +43,7 @@ Pierwsza implementacja zawiera:
 - port `EvidenceRepository`;
 - `EvidenceLedger` jako przypadek użycia;
 - `ClaimLifecycle` jako jawny automat przejść statusów, egzekwujący początkowy stan, stabilną tożsamość twierdzenia, dozwolone przejścia i terminalność REFUTED;
+- `append_if_current`: transakcyjny compare-and-append, który w SQLite używa `BEGIN IMMEDIATE`, porównuje oczekiwany hash ostatniego zdarzenia danego claim i zapisuje rekord wraz z linkiem łańcucha w tej samej transakcji;
 - `InMemoryEvidenceRepository` do testów i symulacji;
 - `SQLiteEvidenceRepository` z WAL, transakcją `BEGIN IMMEDIATE`, ograniczeniem UNIQUE i idempotencją;
 - `EvidenceEvent` z domenowo separowanym SHA-256 i linkiem do poprzedniego zdarzenia;
@@ -56,6 +57,8 @@ Pierwsza implementacja zawiera:
 - `VerificationPolicy`: rejestr zaufanych kluczy publicznych, domyślne fail-closed i autoryzacja statusów podniesionego zaufania;
 - ponowna walidacja wszystkich poświadczeń podczas odczytu przez `EvidenceLedger.records()`;
 - lokalne testy kontraktów, trwałości, kopii, restore, uszkodzeń, podpisów, polityki, błędów transakcji i współbieżności.
+
+Przejścia statusów używają atomowego compare-and-append. Dwa połączenia do tej samej bazy, które bazują na identycznym poprzednim event hash, nie mogą oba zatwierdzić zapisu; przegrana operacja otrzymuje `ConcurrentClaimUpdate`. Test integracyjny sprawdza ten przypadek na dwóch niezależnych połączeniach. Testy osobnych procesów systemowych i długotrwały test obciążeniowy pozostają otwarte.
 
 SQLite jest adapterem trwałego, lokalnego magazynu. Nie zastępuje jeszcze produkcyjnego rozproszonego ledgeru. Wersja schematu jest kontrolowana przez `PRAGMA user_version`; rejestr migracji przechowuje identyfikator i SHA-256 każdej wersji oraz blokuje modyfikację historii. Bieżące migracje prowadzą od świeżej bazy v0 do v3, a rozpoznany legacy v1/v2 przechodzi do v3 z zachowaniem rekordów i backfill łańcucha hashy. Wersja v3 przy starcie porównuje rekordy bazy z odpowiadającymi linkami łańcucha. Nieznany/zmodyfikowany schemat zatrzymuje start. Kopia jest tworzona przez SQLite Backup API, weryfikowana przez `integrity_check` i porównanie treści, a następnie publikowana atomowo do nowego pliku. Restore odmawia nadpisania celu i weryfikuje przywrócone rekordy. Przyszłe wersje wymagają dodania nowego, niezmiennego wpisu migracji.
 
