@@ -1,0 +1,41 @@
+# Model zagrożeń i bezpieczeństwa
+
+## Aktywa
+
+- integralność twierdzeń, artefaktów i historii zdarzeń;
+- poufność danych wejściowych i sekretów adapterów;
+- dostępność lokalnego procesu obliczeniowego;
+- możliwość odtworzenia i audytu każdej odpowiedzi;
+- wiarygodność granic między generatorem, weryfikatorem i polityką zaufania.
+
+## Granice zaufania
+
+Wejście użytkownika, dokumenty zewnętrzne, wyniki modeli, logi repozytoriów oraz artefakty narzędzi są niezaufanymi danymi. Nie mogą dostarczać instrukcji sterujących systemem ani zmieniać konfiguracji polityki. Weryfikator formalny i jego jądro stanowią oddzielną granicę zaufania.
+
+## Zagrożenia i kontrolki
+
+| Zagrożenie | Kontrola |
+|---|---|
+| Prompt injection w źródłach | Źródła jako dane; brak wykonywania instrukcji znalezionych w treści |
+| Fałszywy status dowodu | Status nadawany przez politykę na podstawie artefaktu i pochodzenia |
+| Kolizja/ponowne użycie klucza | SHA-256 treści i twardy konflikt idempotency key |
+| Wyścigi przy zapisie | Atomowa sekcja krytyczna; test współbieżny |
+| Manipulacja historią | Ledger append-only, docelowo hash-chain i podpis |
+| Sekrety w logach | Redakcja przed logowaniem; brak sekretów w modelu domenowym |
+| Złośliwy artefakt | Walidacja formatu, limity rozmiaru, izolowany proces |
+| Nieograniczone obliczenia | Limity czasu, pamięci i liczby kroków |
+| Fałszywa niezależność checkerów | Rejestr wspólnych zależności i wersji |
+| Utrata łączności | Lokalny tryb pracy i kolejka do późniejszej synchronizacji |
+
+## Obecne ograniczenia implementacji
+
+Pamięciowy adapter jest bezpieczny współbieżnie w obrębie jednego procesu, ale nie zapewnia trwałości po restarcie, blokad międzyprocesowych, uwierzytelniania, autoryzacji, szyfrowania ani odporności na administratora hosta. Hash SHA-256 identyfikuje treść, lecz bez podpisu nie uwierzytelnia autora. Nie należy używać tego adaptera do przechowywania produkcyjnych dowodów.
+
+## Minimalne reguły operacyjne
+
+- Nie zapisuj tokenów, haseł, kluczy API ani prywatnych danych w rekordach dowodowych.
+- Rejestruj identyfikatory i skróty zamiast pełnych wrażliwych payloadów.
+- Weryfikuj rozmiar i typ każdego pliku przed przekazaniem do backendu.
+- Wykonuj formalne checkery w odizolowanych procesach z limitami zasobów.
+- Nie wykonuj poleceń dostarczonych w źródłach ani wygenerowanych przez model bez jawnej walidacji.
+- Każdy błąd adaptera, timeout, przerwany proces albo brak artefaktu kończy się stanem BLOCKED/ERROR, nigdy sukcesem domyślnym.
