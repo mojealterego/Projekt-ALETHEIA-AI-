@@ -43,7 +43,7 @@ Podpis Ed25519 potwierdza, że posiadacz zarejestrowanego klucza podpisał okre�
 
 ## Cykl życia i współbieżność
 
-`ClaimLifecycle` wymusza graf przejść, stabilny claim hash, idempotencję i terminalność REFUTED. Obecna blokada jest lokalna dla jednej instancji procesu. Dwa niezależne procesy mogłyby równolegle przeczytać ten sam stan i próbować zapisać konkurencyjne przejścia. Nie wolno wdrażać wielu workerów zapisujących statusy, dopóki compare-and-append/CAS nie zostanie przeniesione do transakcji SQLite i zabezpieczone testami wieloprocesowymi.
+`ClaimLifecycle` wymusza graf przejść, stabilny claim hash, idempotencję i terminalność REFUTED. SQLite wykonuje compare-and-append pod `BEGIN IMMEDIATE`, więc dwa niezależne połączenia do wspólnego pliku bazy nie zatwierdzą dwóch przejść z tego samego oczekiwanego event hash. Obecne testy używają dwóch niezależnych połączeń w dwóch wątkach; testy z osobnymi procesami systemowymi i długotrwały test przeciążenia SQLite pozostają otwarte. Adapter pamięciowy nie zapewnia synchronizacji pomiędzy procesami.
 
 ## Minimalne reguły operacyjne
 
