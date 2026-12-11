@@ -1,0 +1,67 @@
+# Architektura ALETHEIA
+
+## Cel
+
+ALETHEIA jest warstwą orkiestracji i oceny wiedzy. Nie jest kolejnym modelem językowym i nie traktuje zgodności odpowiedzi wielu modeli jako dowodu. Generatory tworzą kandydatów; jawne, wersjonowane weryfikatory oceniają artefakty; ledger zachowuje historię.
+
+## Zasady niezmienne
+
+1. **Twierdzenie jest typowane.** Definicja, założenie, hipoteza, wynik skończony, wynik numeryczny, certyfikat przedziałowy, analogia i twierdzenie ogólne to różne kategorie.
+2. **Status nie wynika z tonu.** Model nie może sam nadać twierdzeniu statusu dowiedzionego.
+3. **Dowód jest odtwarzalny.** Artefakt musi wskazywać wersję narzędzia, wejście, parametry, skróty i wynik weryfikacji.
+4. **Historia jest append-only.** Korekta i zmiana statusu tworzą nowe zdarzenie; nie nadpisują starego.
+5. **Brak dowodu nie jest dowodem fałszu.** Statusy OPEN, BLOCKED i CONDITIONAL nie są zamienne.
+6. **Niezależność musi być realna.** Dwa adaptery używające tego samego jądra nie są automatycznie niezależnymi weryfikatorami.
+7. **Offline-first.** Krytyczna logika działa lokalnie; sieć jest adapterem, a nie warunkiem poprawności domeny.
+
+## Warstwy
+
+- **Domain** — niezmienne typy twierdzeń i dowodów, kanonikalizacja, reguły przejść statusów.
+- **Application** — przypadki użycia, polityki akceptacji, porty repozytoriów i weryfikatorów.
+- **Infrastructure** — magazyny, adaptery modeli i silników dowodowych, kolejki, telemetria.
+- **Interfaces** — CLI/API/UI; nie mogą omijać polityk aplikacyjnych.
+
+Zależności kierują się do domeny. Domena nie importuje frameworków, sieci, baz danych ani SDK modeli.
+
+## Model przepływu
+
+1. Problem Compiler normalizuje żądanie do wersjonowanej reprezentacji zadania.
+2. Planner tworzy plan rozwiązywania i jawne warunki stopu.
+3. Generatory dostarczają hipotezy lub kandydatów odpowiedzi.
+4. Adapters normalizują ślady obliczeń i dowodów do wspólnego kontraktu.
+5. Adversarial Engine próbuje znaleźć kontrprzykład, lukę założeń albo błąd zakresu.
+6. Weryfikatory niezależne sprawdzają artefakty w obrębie jasno określonej teorii.
+7. Policy Engine wyznacza dopuszczalny status.
+8. Evidence Ledger zapisuje zdarzenia i wiąże odpowiedź z dowodami.
+9. Answer Composer publikuje odpowiedź wraz z ograniczeniami i materiałem do replay.
+
+## Obecny pionowy wycinek
+
+Pierwsza implementacja zawiera:
+- `EvidenceRecord`: niezmienny rekord z typem twierdzenia, statusem, założeniami, odnośnikami, producentem, czasem i metadanymi;
+- deterministyczne JSON i SHA-256;
+- port `EvidenceRepository`;
+- `EvidenceLedger` jako przypadek użycia;
+- `InMemoryEvidenceRepository`, zabezpieczony blokadą i przeznaczony do testów/symulacji;
+- idempotencję per klucz oraz konflikt przy innym payloadzie.
+
+To nie jest jeszcze trwały ledger: nie ma transakcyjnej bazy, podpisów, łańcucha hashy, synchronizacji ani polityki retencji.
+
+## Kontrakt EvidenceRecord
+
+Każdy rekord wymaga niepustych `claim_id`, `statement`, `producer`; poprawnego rodzaju i statusu; czasu ze strefą; list tekstowych; obiektu JSON w metadanych. Czas jest normalizowany do UTC. Metadane są kanonikalizowane, a ich niepoprawne lub niebezpieczne wartości (np. NaN) odrzucane.
+
+Skrót to SHA-256 kanonicznej reprezentacji wszystkich pól rekordu. Skrót zapewnia identyfikację treści, nie dowodzi prawdziwości twierdzenia ani autentyczności producenta.
+
+## Granice weryfikacji
+
+- `EXACT_FINITE` potwierdza wyłącznie określony skończony zakres.
+- `NUMERICAL` potwierdza wynik obliczenia w zadanej precyzji i konfiguracji.
+- `INTERVAL_CERTIFIED` wymaga certyfikowanej arytmetyki przedziałowej i określonego zakresu.
+- `FORMALLY_CHECKED` wymaga artefaktu zaakceptowanego przez zaufane jądro formalne.
+- `INDEPENDENTLY_CHECKED` wymaga osobnego, wskazanego procesu weryfikacji oraz analizy zależności wspólnych.
+- `THEOREM` opisuje typ twierdzenia; sam rodzaj nie oznacza, że twierdzenie zostało dowiedzione.
+
+## Wybory technologiczne
+
+Rdzeń domenowy ma być mały i możliwy do przeniesienia do Rust po ustabilizowaniu kontraktów. Python pozostaje warstwą adapterów i badań. Lean oraz Rocq/Coq są kandydatami na backendy formalne; żaden backend nie jest uznawany za wiarygodny wyłącznie z powodu integracji. Każdy adapter przejdzie testy kontraktowe i walidację artefaktów.
