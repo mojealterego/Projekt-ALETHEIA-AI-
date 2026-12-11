@@ -1,11 +1,13 @@
 from dataclasses import replace
 from datetime import datetime, timezone
 import unittest
+from unittest.mock import patch
 
 from aletheia.application.ledger import EvidenceLedger
-from aletheia.application.ports import AppendDisposition, IdempotencyConflict
+from aletheia.application.ports import AppendDisposition, ClaimConcurrencyConflict, IdempotencyConflict
 from aletheia.application.transitions import (
     ClaimAlreadyExists,
+    ConcurrentClaimUpdate,
     ClaimIdentityChanged,
     ClaimLifecycle,
     ClaimNotFound,
@@ -201,6 +203,18 @@ class ClaimLifecycleTests(unittest.TestCase):
         altered = replace(conditional, producer="other-producer")
         with self.assertRaises(IdempotencyConflict):
             self.lifecycle.transition(altered, "conditional-1")
+
+    def test_create_maps_repository_cas_conflict_to_duplicate_claim(self) -> None:
+        with patch.object(self.ledger, "append_if_current", side_effect=ClaimConcurrencyConflict("race")):
+            with self.assertRaises(ClaimAlreadyExists):
+                self.lifecycle.create(self.record, "concurrent-create")
+
+    def test_transition_maps_repository_cas_conflict_to_concurrent_update(self) -> None:
+        self.lifecycle.create(self.record, "create-before-race")
+        conditional = self.make_record(VerificationStatus.CONDITIONAL)
+        with patch.object(self.ledger, "append_if_current", side_effect=ClaimConcurrencyConflict("race")):
+            with self.assertRaises(ConcurrentClaimUpdate):
+                self.lifecycle.transition(conditional, "concurrent-transition")
 
     def test_invalid_key_and_record_arguments_are_rejected(self) -> None:
         with self.assertRaisesRegex(TypeError, "EvidenceRecord"):
