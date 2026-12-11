@@ -110,7 +110,7 @@ class SQLiteEvidenceRepositoryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             database = Path(directory) / "future.sqlite3"
             connection = sqlite3.connect(database)
-            connection.execute("PRAGMA user_version = 2")
+            connection.execute("PRAGMA user_version = 3")
             connection.close()
             with self.assertRaises(SchemaVersionError):
                 SQLiteEvidenceRepository(database)
