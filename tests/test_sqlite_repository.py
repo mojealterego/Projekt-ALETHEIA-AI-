@@ -5,6 +5,7 @@ import json
 import sqlite3
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from aletheia.application.ports import AppendDisposition, IdempotencyConflict
 from aletheia.domain.evidence import ClaimKind, EvidenceRecord, VerificationStatus
@@ -163,6 +164,121 @@ class SQLiteEvidenceRepositoryTests(unittest.TestCase):
                 self.assertEqual(sum(r.disposition == AppendDisposition.CREATED for r in results), 1)
                 self.assertEqual(sum(r.disposition == AppendDisposition.REPLAYED for r in results), 47)
                 self.assertEqual(repository.list_records(), (record,))
+
+    def test_backup_and_restore_preserve_records_and_idempotency(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source.sqlite3"
+            backup = root / "backup.sqlite3"
+            restored = root / "restored.sqlite3"
+            record = self.make_record()
+            with SQLiteEvidenceRepository(source) as repository:
+                repository.append(record, "backup-key")
+                self.assertEqual(repository.backup_to(backup), backup)
+            with SQLiteEvidenceRepository(backup) as backup_repository:
+                self.assertEqual(backup_repository.list_records(), (record,))
+            self.assertEqual(SQLiteEvidenceRepository.restore_from_backup(backup, restored), restored)
+            with SQLiteEvidenceRepository(restored) as restored_repository:
+                self.assertEqual(restored_repository.list_records(), (record,))
+                replay = restored_repository.append(record, "backup-key")
+                self.assertEqual(replay.disposition, AppendDisposition.REPLAYED)
+
+    def test_backup_refuses_overwrite_self_copy_and_invalid_destination(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source.sqlite3"
+            existing = root / "existing.sqlite3"
+            existing.write_bytes(b"keep")
+            with SQLiteEvidenceRepository(source) as repository:
+                for invalid in ("", " ", ":memory:"):
+                    with self.subTest(destination=invalid), self.assertRaises(ValueError):
+                        repository.backup_to(invalid)
+                with self.assertRaises(ValueError):
+                    repository.backup_to(source)
+                with self.assertRaises(FileExistsError):
+                    repository.backup_to(existing)
+            self.assertEqual(existing.read_bytes(), b"keep")
+
+    def test_restore_refuses_existing_destination_and_invalid_path(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            backup = root / "backup.sqlite3"
+            existing = root / "existing.sqlite3"
+            existing.write_bytes(b"preserve")
+            with SQLiteEvidenceRepository(backup):
+                pass
+            with self.assertRaises(FileExistsError):
+                SQLiteEvidenceRepository.restore_from_backup(backup, existing)
+            with self.assertRaises(ValueError):
+                SQLiteEvidenceRepository.restore_from_backup(backup, " ")
+            self.assertEqual(existing.read_bytes(), b"preserve")
+
+    def test_memory_database_can_be_backed_up(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            backup = Path(directory) / "memory-backup.sqlite3"
+            with SQLiteEvidenceRepository(":memory:") as repository:
+                repository.append(self.make_record(), "memory-key")
+                repository.backup_to(backup)
+            with SQLiteEvidenceRepository(backup) as reopened:
+                self.assertEqual(len(reopened.list_records()), 1)
+
+    def test_backup_integrity_check_failure_cleans_temporary_file(self) -> None:
+        class FailedIntegrityCursor:
+            @staticmethod
+            def fetchone():
+                return ("corrupt",)
+
+        class FailedIntegrityConnection(sqlite3.Connection):
+            def execute(self, statement, parameters=(), /):
+                if statement == "PRAGMA integrity_check":
+                    return FailedIntegrityCursor()
+                return super().execute(statement, parameters)
+
+        original_connect = sqlite3.connect
+
+        def connect_with_failed_integrity(path, **kwargs):
+            return original_connect(path, factory=FailedIntegrityConnection, **kwargs)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            backup = root / "bad-backup.sqlite3"
+            with SQLiteEvidenceRepository(":memory:") as repository:
+                with patch("aletheia.infrastructure.sqlite.sqlite3.connect", side_effect=connect_with_failed_integrity):
+                    with self.assertRaisesRegex(CorruptLedgerError, "integrity_check"):
+                        repository.backup_to(backup)
+            self.assertFalse(backup.exists())
+            self.assertEqual(list(root.iterdir()), [])
+
+    def test_backup_detects_record_mismatch_and_cleans_temporary_file(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            backup = root / "mismatch.sqlite3"
+            with SQLiteEvidenceRepository(":memory:") as repository:
+                repository.append(self.make_record(), "mismatch-source")
+                altered = (self.make_record("altered snapshot"),)
+                with patch.object(repository, "list_records", side_effect=[(self.make_record(),), altered]):
+                    with self.assertRaisesRegex(CorruptLedgerError, "record mismatch"):
+                        repository.backup_to(backup)
+            self.assertFalse(backup.exists())
+            self.assertEqual(list(root.iterdir()), [])
+
+    def test_restore_detects_record_mismatch_and_removes_destination(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            backup = root / "source-backup.sqlite3"
+            destination = root / "restored.sqlite3"
+            with SQLiteEvidenceRepository(backup) as repository:
+                repository.append(self.make_record("expected"), "expected")
+
+            def write_wrong_backup(repository, target):
+                with SQLiteEvidenceRepository(target) as wrong_repository:
+                    wrong_repository.append(self.make_record("different"), "different")
+                return Path(target)
+
+            with patch.object(SQLiteEvidenceRepository, "backup_to", new=write_wrong_backup):
+                with self.assertRaisesRegex(CorruptLedgerError, "does not match"):
+                    SQLiteEvidenceRepository.restore_from_backup(backup, destination)
+            self.assertFalse(destination.exists())
 
     def test_sqlite_repository_rejects_invalid_inputs_and_path(self) -> None:
         with self.assertRaisesRegex(ValueError, "database_path"):
