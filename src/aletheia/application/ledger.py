@@ -6,6 +6,7 @@ from aletheia.application.ports import AppendResult, EvidenceRepository
 from aletheia.application.verification_policy import VerificationPolicy
 from aletheia.domain.attestation import VerificationAttestation
 from aletheia.domain.evidence import EvidenceRecord
+from aletheia.domain.event import EvidenceEvent, decode_audit_export, encode_audit_export
 
 
 class EvidenceLedger:
@@ -42,3 +43,16 @@ class EvidenceLedger:
         for record in records:
             self._verification_policy.verify_persisted_record(record)
         return records
+
+    def events(self) -> tuple[EvidenceEvent, ...]:
+        events = self._repository.list_events()
+        for event in events:
+            self._verification_policy.verify_persisted_record(event.record)
+        return events
+
+    def export_audit(self) -> str:
+        return encode_audit_export(self.events())
+
+    @staticmethod
+    def verify_audit_export(payload: str) -> tuple[EvidenceEvent, ...]:
+        return decode_audit_export(payload)
