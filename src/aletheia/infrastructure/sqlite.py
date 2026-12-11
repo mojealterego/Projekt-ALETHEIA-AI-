@@ -13,6 +13,7 @@ from typing import Any
 from aletheia.application.ports import (
     AppendDisposition,
     AppendResult,
+    ClaimConcurrencyConflict,
     IdempotencyConflict,
 )
 from aletheia.domain.evidence import ClaimKind, EvidenceRecord, VerificationStatus
@@ -107,6 +108,50 @@ class SQLiteEvidenceRepository:
             raise CorruptLedgerError("stored evidence event failed canonical/hash verification")
         return record
 
+    def _append_in_transaction(self, record: EvidenceRecord, key: str) -> AppendResult:
+        existing = self._connection.execute(
+            "SELECT e.sequence, e.record_hash, c.previous_event_hash, c.event_hash "
+            "FROM evidence_events AS e JOIN evidence_event_chain AS c "
+            "ON c.sequence = e.sequence WHERE e.idempotency_key = ?",
+            (key,),
+        ).fetchone()
+        if existing is not None:
+            if existing["record_hash"] != record.content_hash:
+                raise IdempotencyConflict(
+                    "idempotency key already belongs to a different evidence record"
+                )
+            return AppendResult(
+                record_hash=existing["record_hash"],
+                disposition=AppendDisposition.REPLAYED,
+                sequence=int(existing["sequence"]),
+                previous_event_hash=existing["previous_event_hash"],
+                event_hash=existing["event_hash"],
+            )
+
+        previous = self._connection.execute(
+            "SELECT event_hash FROM evidence_event_chain ORDER BY sequence DESC LIMIT 1"
+        ).fetchone()
+        previous_hash = previous["event_hash"] if previous is not None else GENESIS_EVENT_HASH
+        cursor = self._connection.execute(
+            "INSERT INTO evidence_events (idempotency_key, record_hash, canonical_json) "
+            "VALUES (?, ?, ?)",
+            (key, record.content_hash, record.canonical_json()),
+        )
+        sequence = int(cursor.lastrowid)
+        event = EvidenceEvent.create(sequence, key, record, previous_hash)
+        self._connection.execute(
+            "INSERT INTO evidence_event_chain (sequence, idempotency_key, record_hash, "
+            "previous_event_hash, event_hash) VALUES (?, ?, ?, ?, ?)",
+            (sequence, key, record.content_hash, previous_hash, event.event_hash),
+        )
+        return AppendResult(
+            record_hash=record.content_hash,
+            disposition=AppendDisposition.CREATED,
+            sequence=sequence,
+            previous_event_hash=previous_hash,
+            event_hash=event.event_hash,
+        )
+
     def append(self, record: EvidenceRecord, idempotency_key: str) -> AppendResult:
         if not isinstance(record, EvidenceRecord):
             raise TypeError("record must be an EvidenceRecord")
@@ -119,48 +164,63 @@ class SQLiteEvidenceRepository:
             self._ensure_open()
             self._connection.execute("BEGIN IMMEDIATE")
             try:
+                result = self._append_in_transaction(record, key)
+                self._connection.execute("COMMIT")
+                return result
+            except Exception:
+                if self._connection.in_transaction:  # pragma: no branch - transaction guard
+                    self._connection.execute("ROLLBACK")
+                raise
+
+    def compare_and_append(
+        self,
+        record: EvidenceRecord,
+        idempotency_key: str,
+        claim_id: str,
+        expected_previous_event_hash: str | None,
+    ) -> AppendResult:
+        if not isinstance(record, EvidenceRecord):
+            raise TypeError("record must be an EvidenceRecord")
+        if not isinstance(idempotency_key, str) or not idempotency_key.strip():
+            raise ValueError("idempotency_key must be a non-empty string")
+        if "\x00" in idempotency_key:
+            raise ValueError("idempotency_key must not contain NUL characters")
+        if not isinstance(claim_id, str) or not claim_id.strip():
+            raise ValueError("claim_id must be a non-empty string")
+        normalized_claim_id = claim_id.strip()
+        if record.claim_id != normalized_claim_id:
+            raise ValueError("claim_id must match record.claim_id")
+        if expected_previous_event_hash is not None and (
+            not isinstance(expected_previous_event_hash, str)
+            or len(expected_previous_event_hash) != 64
+            or any(character not in "0123456789abcdef" for character in expected_previous_event_hash)
+        ):
+            raise ValueError("expected_previous_event_hash must be a SHA-256 digest or None")
+        key = idempotency_key.strip()
+        with self._lock:
+            self._ensure_open()
+            self._connection.execute("BEGIN IMMEDIATE")
+            try:
                 existing = self._connection.execute(
-                    "SELECT e.sequence, e.record_hash, c.previous_event_hash, c.event_hash "
-                    "FROM evidence_events AS e JOIN evidence_event_chain AS c "
-                    "ON c.sequence = e.sequence WHERE e.idempotency_key = ?",
-                    (key,),
+                    "SELECT record_hash FROM evidence_events WHERE idempotency_key = ?", (key,)
                 ).fetchone()
                 if existing is not None:
-                    if existing["record_hash"] != record.content_hash:
-                        raise IdempotencyConflict(
-                            "idempotency key already belongs to a different evidence record"
-                        )
-                    result = AppendResult(
-                        record_hash=existing["record_hash"],
-                        disposition=AppendDisposition.REPLAYED,
-                        sequence=int(existing["sequence"]),
-                        previous_event_hash=existing["previous_event_hash"],
-                        event_hash=existing["event_hash"],
+                    result = self._append_in_transaction(record, key)
+                    self._connection.execute("COMMIT")
+                    return result
+
+                current_events = self.list_events()
+                current = next(
+                    (event for event in reversed(current_events)
+                     if event.record.claim_id == normalized_claim_id),
+                    None,
+                )
+                actual_hash = current.event_hash if current is not None else None
+                if actual_hash != expected_previous_event_hash:
+                    raise ClaimConcurrencyConflict(
+                        "claim head changed before compare-and-append"
                     )
-                else:
-                    previous = self._connection.execute(
-                        "SELECT event_hash FROM evidence_event_chain ORDER BY sequence DESC LIMIT 1"
-                    ).fetchone()
-                    previous_hash = previous["event_hash"] if previous is not None else GENESIS_EVENT_HASH
-                    cursor = self._connection.execute(
-                        "INSERT INTO evidence_events (idempotency_key, record_hash, canonical_json) "
-                        "VALUES (?, ?, ?)",
-                        (key, record.content_hash, record.canonical_json()),
-                    )
-                    sequence = int(cursor.lastrowid)
-                    event = EvidenceEvent.create(sequence, key, record, previous_hash)
-                    self._connection.execute(
-                        "INSERT INTO evidence_event_chain (sequence, idempotency_key, record_hash, "
-                        "previous_event_hash, event_hash) VALUES (?, ?, ?, ?, ?)",
-                        (sequence, key, record.content_hash, previous_hash, event.event_hash),
-                    )
-                    result = AppendResult(
-                        record_hash=record.content_hash,
-                        disposition=AppendDisposition.CREATED,
-                        sequence=sequence,
-                        previous_event_hash=previous_hash,
-                        event_hash=event.event_hash,
-                    )
+                result = self._append_in_transaction(record, key)
                 self._connection.execute("COMMIT")
                 return result
             except Exception:
