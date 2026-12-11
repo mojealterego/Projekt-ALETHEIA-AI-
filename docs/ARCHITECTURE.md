@@ -47,7 +47,10 @@ Pierwsza implementacja zawiera:
 - triggery zabraniające UPDATE/DELETE oraz kontrolę kanonicznego JSON i skrótu podczas odczytu;
 - kopie przez SQLite Backup API, kontrola `integrity_check`, porównanie wszystkich rekordów oraz atomowa publikacja nowego pliku bez nadpisania istniejącego celu;
 - restore do nowej ścieżki z ponowną kontrolą rekordów;
-- lokalne testy kontraktów, odtwarzania po ponownym otwarciu, kopii, restore, uszkodzeń, błędów transakcji i współbieżności.
+- `VerificationAttestation`: podpis Ed25519 wiążący claim/input/artifact hash, tożsamość i build checkera oraz wynik;
+- `VerificationPolicy`: rejestr zaufanych kluczy publicznych, domyślne fail-closed i autoryzacja statusów podniesionego zaufania;
+- ponowna walidacja wszystkich poświadczeń podczas odczytu przez `EvidenceLedger.records()`;
+- lokalne testy kontraktów, trwałości, kopii, restore, uszkodzeń, podpisów, polityki, błędów transakcji i współbieżności.
 
 SQLite jest adapterem trwałego, lokalnego magazynu. Nie zastępuje jeszcze produkcyjnego rozproszonego ledgeru. Wersja schematu jest kontrolowana przez `PRAGMA user_version`. Kopia jest tworzona przez SQLite Backup API, weryfikowana przez `integrity_check` i porównanie treści, a następnie publikowana atomowo do nowego pliku. Restore odmawia nadpisania celu i weryfikuje przywrócone rekordy. Automatyczny runner migracji kolejnych wersji pozostaje do wykonania.
 
@@ -55,16 +58,20 @@ SQLite jest adapterem trwałego, lokalnego magazynu. Nie zastępuje jeszcze prod
 
 Każdy rekord wymaga niepustych `claim_id`, `statement`, `producer`; poprawnego rodzaju i statusu; czasu ze strefą; list tekstowych; obiektu JSON w metadanych. Czas jest normalizowany do UTC. Metadane są kanonikalizowane; duplikaty kluczy, wartości niefinitywne, niepoprawne JSON i zagnieżdżenie powyżej 64 poziomów są odrzucane.
 
-Skrót to SHA-256 kanonicznej reprezentacji wszystkich pól rekordu. Skrót zapewnia identyfikację treści, nie dowodzi prawdziwości twierdzenia ani autentyczności producenta.
+Skrót to SHA-256 kanonicznej reprezentacji wszystkich pól rekordu. Osobny `claim_hash` wiąże podpisane poświadczenie ze stabilną treścią twierdzenia niezależnie od statusu i koperty atestacji. Skrót zapewnia identyfikację treści; sam nie dowodzi prawdziwości ani autentyczności producenta. Autentyczność podpisującego jest weryfikowana przez Ed25519 i przypięty rejestr kluczy publicznych.
 
 ## Granice weryfikacji
 
 - `EXACT_FINITE` potwierdza wyłącznie określony skończony zakres.
 - `NUMERICAL` potwierdza wynik obliczenia w zadanej precyzji i konfiguracji.
 - `INTERVAL_CERTIFIED` wymaga certyfikowanej arytmetyki przedziałowej i określonego zakresu.
-- `FORMALLY_CHECKED` wymaga artefaktu zaakceptowanego przez zaufane jądro formalne.
-- `INDEPENDENTLY_CHECKED` wymaga osobnego, wskazanego procesu weryfikacji oraz analizy zależności wspólnych.
+- `FORMALLY_CHECKED` wymaga podpisanej atestacji ACCEPTED od zarejestrowanej rodziny `formal`.
+- `INDEPENDENTLY_CHECKED` wymaga co najmniej dwóch atestacji ACCEPTED, różnych rodzin i buildów oraz rozłącznych, jawnie zadeklarowanych zależności.
+- `REFUTED` wymaga podpisanej atestacji REFUTED od zarejestrowanej rodziny `adversarial`.
+- Polityka sprawdza deklaracje rejestru, ale nie dowodzi faktycznej niezależności kodu, narzędzi czy danych weryfikatorów.
 - `THEOREM` opisuje typ twierdzenia; sam rodzaj nie oznacza, że twierdzenie zostało dowiedzione.
+
+Szczegóły kontraktu i ograniczenia zaufania opisuje [polityka pochodzenia i statusów](VERIFICATION_POLICY.md).
 
 ## Wybory technologiczne
 
