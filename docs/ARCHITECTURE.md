@@ -44,15 +44,18 @@ Pierwsza implementacja zawiera:
 - `EvidenceLedger` jako przypadek użycia;
 - `InMemoryEvidenceRepository` do testów i symulacji;
 - `SQLiteEvidenceRepository` z WAL, transakcją `BEGIN IMMEDIATE`, ograniczeniem UNIQUE i idempotencją;
+- `EvidenceEvent` z domenowo separowanym SHA-256 i linkiem do poprzedniego zdarzenia;
+- hash rekordu oraz hash zdarzenia są wstawiane w jednej transakcji; odczyt rekonstruuje i sprawdza cały łańcuch;
 - triggery zabraniające UPDATE/DELETE oraz kontrolę kanonicznego JSON i skrótu podczas odczytu;
 - kopie przez SQLite Backup API, kontrola `integrity_check`, porównanie wszystkich rekordów oraz atomowa publikacja nowego pliku bez nadpisania istniejącego celu;
 - restore do nowej ścieżki z ponowną kontrolą rekordów;
+- kanoniczny JSON audit export z event count, genesis hash i root hash, weryfikowalny bez dostępu do SQLite;
 - `VerificationAttestation`: podpis Ed25519 wiążący claim/input/artifact hash, tożsamość i build checkera oraz wynik;
 - `VerificationPolicy`: rejestr zaufanych kluczy publicznych, domyślne fail-closed i autoryzacja statusów podniesionego zaufania;
 - ponowna walidacja wszystkich poświadczeń podczas odczytu przez `EvidenceLedger.records()`;
 - lokalne testy kontraktów, trwałości, kopii, restore, uszkodzeń, podpisów, polityki, błędów transakcji i współbieżności.
 
-SQLite jest adapterem trwałego, lokalnego magazynu. Nie zastępuje jeszcze produkcyjnego rozproszonego ledgeru. Wersja schematu jest kontrolowana przez `PRAGMA user_version`; rejestr migracji przechowuje identyfikator i SHA-256 każdej wersji oraz blokuje modyfikację historii. Bieżące migracje prowadzą od świeżej bazy v0 do v2, a rozpoznany legacy v1 przechodzi do v2 z zachowaniem rekordów. Nieznany/zmodyfikowany schemat zatrzymuje start. Kopia jest tworzona przez SQLite Backup API, weryfikowana przez `integrity_check` i porównanie treści, a następnie publikowana atomowo do nowego pliku. Restore odmawia nadpisania celu i weryfikuje przywrócone rekordy. Przyszłe wersje wymagają dodania nowego, niezmiennego wpisu migracji.
+SQLite jest adapterem trwałego, lokalnego magazynu. Nie zastępuje jeszcze produkcyjnego rozproszonego ledgeru. Wersja schematu jest kontrolowana przez `PRAGMA user_version`; rejestr migracji przechowuje identyfikator i SHA-256 każdej wersji oraz blokuje modyfikację historii. Bieżące migracje prowadzą od świeżej bazy v0 do v3, a rozpoznany legacy v1/v2 przechodzi do v3 z zachowaniem rekordów i backfill łańcucha hashy. Nieznany/zmodyfikowany schemat zatrzymuje start. Kopia jest tworzona przez SQLite Backup API, weryfikowana przez `integrity_check` i porównanie treści, a następnie publikowana atomowo do nowego pliku. Restore odmawia nadpisania celu i weryfikuje przywrócone rekordy. Przyszłe wersje wymagają dodania nowego, niezmiennego wpisu migracji.
 
 ## Kontrakt EvidenceRecord
 
@@ -72,6 +75,8 @@ Skrót to SHA-256 kanonicznej reprezentacji wszystkich pól rekordu. Osobny `cla
 - `THEOREM` opisuje typ twierdzenia; sam rodzaj nie oznacza, że twierdzenie zostało dowiedzione.
 
 Szczegóły kontraktu i ograniczenia zaufania opisuje [polityka pochodzenia i statusów](VERIFICATION_POLICY.md).
+
+Łańcuch hashy wykrywa modyfikacje przy znanym korzeniu i porównaniu z eksportem. Nie zapobiega przepisaniu przez uprzywilejowanego administratora całej historii i korzenia; zewnętrzne zakotwiczenie korzenia pozostaje otwarte.
 
 ## Wybory technologiczne
 
