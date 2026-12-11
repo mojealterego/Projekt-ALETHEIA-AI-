@@ -128,6 +128,23 @@ class EvidenceLedgerTests(unittest.TestCase):
         self.assertEqual(sum(r.disposition == AppendDisposition.REPLAYED for r in results), 47)
         self.assertEqual({r.sequence for r in results}, {1})
 
+    def test_claim_hash_is_stable_across_status_and_metadata(self) -> None:
+        original = self.record
+        changed_status = EvidenceRecord(
+            claim_id=original.claim_id,
+            statement=original.statement,
+            kind=original.kind,
+            status=VerificationStatus.CONDITIONAL,
+            producer=original.producer,
+            occurred_at=original.occurred_at,
+            assumptions=original.assumptions,
+            source_refs=original.source_refs,
+            evidence_refs=original.evidence_refs,
+            metadata_json='{"context":"changed"}',
+        )
+        self.assertEqual(original.claim_hash, changed_status.claim_hash)
+        self.assertNotEqual(original.content_hash, changed_status.content_hash)
+
     def test_timezone_is_normalized_to_utc(self) -> None:
         local_time = datetime(2026, 12, 11, 13, 0, tzinfo=timezone(timedelta(hours=1)))
         normalized = EvidenceRecord(
