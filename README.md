@@ -21,8 +21,8 @@ Pierwszy pionowy wycinek obejmuje:
 - globalny łańcuch hashy SHA-256, powiązanie linków z rekordami bazowymi, canonical JSON audit export i niezależny verifier eksportu;
 - podpisane poświadczenia Ed25519 wiążące twierdzenie, wejście, artefakt i build weryfikatora;
 - fail-closed rejestr zaufanych weryfikatorów oraz ponowna walidacja podpisów przy odczycie ledgeru;
-- jawny automat stanów twierdzenia, niezmienność tożsamości hipotezy i terminalny status REFUTED;
-- lokalne testy pozytywne, negatywne, awaryjne, migracji i współbieżności — 130 testów, 100% pokrycia instrukcji i gałęzi.
+- jawny automat stanów twierdzenia, niezmienność tożsamości hipotezy, terminalny status REFUTED i transakcyjny compare-and-append dla wielu połączeń;
+- lokalne testy pozytywne, negatywne, awaryjne, migracji i współbieżności — 145 testów, 100% pokrycia instrukcji i gałęzi.
 
 ## Granice zaufania
 
@@ -64,4 +64,4 @@ scripts/           # lokalna weryfikacja
 
 ## Status
 
-Wersja robocza fundamentu: `0.1.0`. SQLite zapewnia lokalną trwałość, wersjonowane migracje i zweryfikowany backup/restore; zdarzenia są łączone SHA-256 i eksportowane do niezależnego audytu. Rejestr weryfikatorów używa podpisów Ed25519. To nadal nie jest rozproszony ledger ani produkcyjna infrastruktura kluczy; automat cyklu życia serializuje zapisy tylko w jednej instancji procesu, więc wieloprocesowe CAS w repozytorium pozostaje do wdrożenia: brakuje zewnętrznego zakotwiczenia korzenia, rotacji/unieważniania kluczy, zaufanego czasu atestacji oraz rotacji i awaryjnego odzyskiwania kluczy.
+Wersja robocza fundamentu: `0.1.0`. SQLite zapewnia lokalną trwałość, wersjonowane migracje i zweryfikowany backup/restore; zdarzenia są łączone SHA-256 i eksportowane do niezależnego audytu. Rejestr weryfikatorów używa podpisów Ed25519. To nadal nie jest rozproszony ledger ani produkcyjna infrastruktura kluczy; SQLite compare-and-append serializuje przejścia między niezależnymi połączeniami; adapter pamięciowy pozostaje ograniczony do jednego procesu: brakuje zewnętrznego zakotwiczenia korzenia, rotacji/unieważniania kluczy, zaufanego czasu atestacji oraz rotacji i awaryjnego odzyskiwania kluczy.
