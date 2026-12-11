@@ -15,8 +15,8 @@ Pierwszy pionowy wycinek obejmuje:
 - deterministyczną serializację, kanoniczny JSON i SHA-256;
 - interfejs repozytorium oddzielający domenę od infrastruktury;
 - pamięciowy adapter do symulacji i testów;
-- trwały adapter SQLite w trybie WAL z transakcjami i unikalnymi kluczami idempotencji;
-- blokady SQL UPDATE/DELETE, walidację skrótu przy odczycie i odtworzenie po ponownym otwarciu;
+- trwały adapter SQLite w trybie WAL, z transakcjami i wersjonowanymi migracjami v0→v2;
+- blokady SQL UPDATE/DELETE, checksumy migracji, kontrolę migracji v1→v2 i odtworzenie po ponownym otwarciu;
 - zweryfikowane kopie SQLite oraz odtworzenie do nowej ścieżki bez nadpisywania istniejących plików;
 - podpisane poświadczenia Ed25519 wiążące twierdzenie, wejście, artefakt i build weryfikatora;
 - fail-closed rejestr zaufanych weryfikatorów oraz ponowna walidacja podpisów przy odczycie ledgeru;
@@ -58,6 +58,7 @@ scripts/           # lokalna weryfikacja
 - [Granice integracji z projektami źródłowymi](docs/INTEGRATION_BOUNDARIES.md)
 - [Roadmapa](docs/ROADMAP.md)
 - [Model zagrożeń](docs/SECURITY_MODEL.md)
+- [Polityka pochodzenia i statusów](docs/VERIFICATION_POLICY.md)
 - [Polityka pochodzenia i statusów](docs/VERIFICATION_POLICY.md)
 
 ## Status
