@@ -4,6 +4,9 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 import hashlib
 import sqlite3
+from typing import Callable
+
+from aletheia.domain.event import GENESIS_EVENT_HASH, compute_event_hash
 
 
 class SchemaVersionError(RuntimeError):
@@ -19,11 +22,35 @@ class Migration:
     version: int
     migration_id: str
     statements: tuple[str, ...]
+    backfill_id: str | None = None
+    backfill: Callable[[sqlite3.Connection], None] | None = None
 
     @property
     def checksum(self) -> str:
         canonical = "\n-- ALETHEIA MIGRATION STATEMENT --\n".join(self.statements)
+        if self.backfill_id is not None:
+            canonical += "\n-- ALETHEIA MIGRATION BACKFILL --\n" + self.backfill_id
         return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _backfill_event_chain(connection: sqlite3.Connection) -> None:
+    previous_hash = GENESIS_EVENT_HASH
+    rows = connection.execute(
+        "SELECT sequence, idempotency_key, record_hash FROM evidence_events ORDER BY sequence ASC"
+    ).fetchall()
+    for expected_sequence, row in enumerate(rows, start=1):
+        sequence = int(row["sequence"])
+        if sequence != expected_sequence:
+            raise MigrationIntegrityError("legacy evidence sequence is not contiguous")
+        event_hash = compute_event_hash(
+            sequence, row["idempotency_key"], row["record_hash"], previous_hash
+        )
+        connection.execute(
+            "INSERT INTO evidence_event_chain(sequence, idempotency_key, record_hash, "
+            "previous_event_hash, event_hash) VALUES (?, ?, ?, ?, ?)",
+            (sequence, row["idempotency_key"], row["record_hash"], previous_hash, event_hash),
+        )
+        previous_hash = event_hash
 
 
 MIGRATIONS = (
@@ -51,6 +78,29 @@ MIGRATIONS = (
         statements=(
             "CREATE INDEX IF NOT EXISTS evidence_events_hash_idx ON evidence_events(record_hash)",
         ),
+    ),
+    Migration(
+        version=3,
+        migration_id="003_append_only_event_hash_chain",
+        statements=(
+            """CREATE TABLE evidence_event_chain (
+                sequence INTEGER PRIMARY KEY,
+                idempotency_key TEXT NOT NULL UNIQUE,
+                record_hash TEXT NOT NULL CHECK(length(record_hash) = 64),
+                previous_event_hash TEXT NOT NULL CHECK(length(previous_event_hash) = 64),
+                event_hash TEXT NOT NULL UNIQUE CHECK(length(event_hash) = 64),
+                FOREIGN KEY(sequence) REFERENCES evidence_events(sequence),
+                FOREIGN KEY(idempotency_key) REFERENCES evidence_events(idempotency_key)
+            )""",
+            """CREATE TRIGGER evidence_event_chain_no_update
+                BEFORE UPDATE ON evidence_event_chain
+                BEGIN SELECT RAISE(ABORT, 'evidence event chain is append-only'); END""",
+            """CREATE TRIGGER evidence_event_chain_no_delete
+                BEFORE DELETE ON evidence_event_chain
+                BEGIN SELECT RAISE(ABORT, 'evidence event chain is append-only'); END""",
+        ),
+        backfill_id="event-chain-sha256-v1",
+        backfill=_backfill_event_chain,
     ),
 )
 
@@ -152,6 +202,8 @@ def _apply_migration(connection: sqlite3.Connection, migration: Migration) -> No
     try:
         for statement in migration.statements:
             connection.execute(statement)
+        if migration.backfill is not None:
+            migration.backfill(connection)
         connection.execute(
             "INSERT INTO schema_migrations(version, migration_id, checksum, applied_at) "
             "VALUES (?, ?, ?, ?)",
@@ -174,13 +226,18 @@ def _verify_history(connection: sqlite3.Connection, current_version: int) -> Non
     if not _table_exists(connection, "schema_migrations"):
         raise MigrationIntegrityError("schema_migrations table is missing")
     history_triggers = {
-        row[0]
+        row[0]: (row[1] or "").upper()
         for row in connection.execute(
-            "SELECT name FROM sqlite_schema WHERE type = 'trigger' AND tbl_name = 'schema_migrations'"
+            "SELECT name, sql FROM sqlite_schema WHERE type = 'trigger' AND tbl_name = 'schema_migrations'"
         ).fetchall()
     }
-    if not {"schema_migrations_no_update", "schema_migrations_no_delete"}.issubset(history_triggers):
-        raise MigrationIntegrityError("migration history append-only triggers are missing")
+    for trigger_name, operation in (
+        ("schema_migrations_no_update", "BEFORE UPDATE"),
+        ("schema_migrations_no_delete", "BEFORE DELETE"),
+    ):
+        definition = history_triggers.get(trigger_name)
+        if definition is None or operation not in definition or "RAISE(ABORT" not in definition:
+            raise MigrationIntegrityError("migration history append-only triggers are missing or invalid")
     rows = connection.execute(
         "SELECT version, migration_id, checksum FROM schema_migrations ORDER BY version"
     ).fetchall()
@@ -194,6 +251,43 @@ def _verify_history(connection: sqlite3.Connection, current_version: int) -> Non
             or row["checksum"] != migration.checksum
         ):
             raise MigrationIntegrityError("persisted migration checksum or identity does not match registry")
+    if current_version >= 3:
+        if not _table_exists(connection, "evidence_event_chain"):
+            raise MigrationIntegrityError("evidence event hash chain table is missing")
+        chain_triggers = {
+            row[0]: (row[1] or "").upper()
+            for row in connection.execute(
+                "SELECT name, sql FROM sqlite_schema WHERE type = 'trigger' "
+                "AND tbl_name = 'evidence_event_chain'"
+            ).fetchall()
+        }
+        for trigger_name, operation in (
+            ("evidence_event_chain_no_update", "BEFORE UPDATE"),
+            ("evidence_event_chain_no_delete", "BEFORE DELETE"),
+        ):
+            definition = chain_triggers.get(trigger_name)
+            if definition is None or operation not in definition or "RAISE(ABORT" not in definition:
+                raise MigrationIntegrityError("evidence event hash chain append-only triggers are missing or invalid")
+        previous_hash = GENESIS_EVENT_HASH
+        chain_rows = connection.execute(
+            "SELECT sequence, idempotency_key, record_hash, previous_event_hash, event_hash "
+            "FROM evidence_event_chain ORDER BY sequence ASC"
+        ).fetchall()
+        event_count = int(connection.execute("SELECT COUNT(*) FROM evidence_events").fetchone()[0])
+        if len(chain_rows) != event_count:
+            raise MigrationIntegrityError("evidence event hash chain length does not match event ledger")
+        for expected_sequence, row in enumerate(chain_rows, start=1):
+            sequence = int(row["sequence"])
+            expected_hash = compute_event_hash(
+                sequence, row["idempotency_key"], row["record_hash"], previous_hash
+            )
+            if (
+                sequence != expected_sequence
+                or row["previous_event_hash"] != previous_hash
+                or row["event_hash"] != expected_hash
+            ):
+                raise MigrationIntegrityError("evidence event hash chain integrity check failed")
+            previous_hash = expected_hash
 
 
 def apply_schema_migrations(connection: sqlite3.Connection) -> int:
