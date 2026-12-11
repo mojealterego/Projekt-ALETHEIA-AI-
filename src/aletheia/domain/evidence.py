@@ -147,5 +147,20 @@ class EvidenceRecord:
         )
 
     @property
+    def claim_hash(self) -> str:
+        """Stable fingerprint of the proposition, independent of status and attestations."""
+        claim = {
+            "claim_id": self.claim_id,
+            "statement": self.statement,
+            "kind": self.kind.value,
+            "assumptions": list(self.assumptions),
+            "source_refs": list(self.source_refs),
+        }
+        canonical = json.dumps(
+            claim, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
+        )
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+    @property
     def content_hash(self) -> str:
         return hashlib.sha256(self.canonical_json().encode("utf-8")).hexdigest()
