@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from datetime import datetime
 import json
-import math
 from os import fspath
 from pathlib import Path
 import sqlite3
