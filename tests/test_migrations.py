@@ -75,7 +75,7 @@ class MigrationTests(unittest.TestCase):
                         "INSERT INTO evidence_events(idempotency_key, record_hash, canonical_json) VALUES (?, ?, ?)",
                         ("legacy-key", record.content_hash, record.canonical_json()),
                     )
-            connection.execute("PRAGMA user_version = 1")
+            connection.execute("undefined = 1")
             connection.commit()
         finally:
             connection.close()
@@ -88,7 +88,7 @@ class MigrationTests(unittest.TestCase):
             connection = sqlite3.connect(database)
             connection.row_factory = sqlite3.Row
             try:
-                self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 2)
+                self.assertEqual(connection.execute("undefined").fetchone()[0], 3)
                 rows = connection.execute(
                     "SELECT version, migration_id, checksum, applied_at FROM schema_migrations ORDER BY version"
                 ).fetchall()
@@ -111,7 +111,7 @@ class MigrationTests(unittest.TestCase):
                 self.assertEqual(upgraded.list_records(), (record,))
             connection = sqlite3.connect(database)
             try:
-                self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 2)
+                self.assertEqual(connection.execute("undefined").fetchone()[0], 2)
                 self.assertEqual(connection.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0], 2)
             finally:
                 connection.close()
@@ -125,17 +125,17 @@ class MigrationTests(unittest.TestCase):
                 pass
             connection = sqlite3.connect(database)
             try:
-                self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 2)
+                self.assertEqual(connection.execute("undefined").fetchone()[0], 2)
                 self.assertEqual(connection.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0], 2)
             finally:
                 connection.close()
 
     def test_future_and_negative_schema_versions_are_rejected(self) -> None:
-        for version in (-1, 3):
+        for version in (-1, 4):
             with self.subTest(version=version), tempfile.TemporaryDirectory() as directory:
                 database = Path(directory) / "unsupported.sqlite3"
                 connection = sqlite3.connect(database)
-                connection.execute(f"PRAGMA user_version = {version}")
+                connection.execute(f"undefined = {version}")
                 connection.close()
                 with self.assertRaises(SchemaVersionError):
                     SQLiteEvidenceRepository(database)
@@ -144,7 +144,7 @@ class MigrationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             database = Path(directory) / "missing-history.sqlite3"
             connection = sqlite3.connect(database)
-            connection.execute("PRAGMA user_version = 2")
+            connection.execute("undefined = 2")
             connection.close()
             with self.assertRaisesRegex(MigrationIntegrityError, "history is missing"):
                 SQLiteEvidenceRepository(database)
@@ -177,7 +177,7 @@ class MigrationTests(unittest.TestCase):
             )
             connection.execute("CREATE TRIGGER evidence_events_no_update BEFORE UPDATE ON evidence_events BEGIN SELECT RAISE(ABORT, 'append-only'); END")
             connection.execute("CREATE TRIGGER evidence_events_no_delete BEFORE DELETE ON evidence_events BEGIN SELECT RAISE(ABORT, 'append-only'); END")
-            connection.execute("PRAGMA user_version = 1")
+            connection.execute("undefined = 1")
             connection.close()
             with self.assertRaisesRegex(MigrationIntegrityError, "constraints do not match"):
                 SQLiteEvidenceRepository(database)
@@ -296,7 +296,7 @@ class MigrationTests(unittest.TestCase):
                 "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='transient_table'"
             ).fetchone()
         )
-        self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 0)
+        self.assertEqual(connection.execute("undefined").fetchone()[0], 0)
         connection.close()
 
     def test_migration_checksum_is_deterministic(self) -> None:
@@ -306,6 +306,53 @@ class MigrationTests(unittest.TestCase):
             migration.checksum,
             Migration(10, "stable", ("CREATE TABLE a(id INTEGER)",)).checksum,
         )
+
+    def test_legacy_sequence_gap_is_rejected_during_chain_backfill(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "legacy-gap.sqlite3"
+            first, second = self.make_record(), self.make_record()
+            self.create_legacy_v1(database, record=first)
+            connection = sqlite3.connect(database)
+            try:
+                connection.execute(
+                    "INSERT INTO evidence_events(idempotency_key, record_hash, canonical_json) VALUES (?, ?, ?)",
+                    ("legacy-key-2", second.content_hash, second.canonical_json()),
+                )
+                connection.execute("DROP TRIGGER evidence_events_no_delete")
+                connection.execute("DELETE FROM evidence_events WHERE sequence = 1")
+                connection.commit()
+            finally:
+                connection.close()
+            with self.assertRaisesRegex(MigrationIntegrityError, "sequence is not contiguous"):
+                SQLiteEvidenceRepository(database)
+
+    def test_v3_database_without_event_chain_table_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "missing-chain-table.sqlite3"
+            with SQLiteEvidenceRepository(database):
+                pass
+            connection = sqlite3.connect(database)
+            try:
+                connection.execute("DROP TABLE evidence_event_chain")
+                connection.commit()
+            finally:
+                connection.close()
+            with self.assertRaisesRegex(MigrationIntegrityError, "hash chain table is missing"):
+                SQLiteEvidenceRepository(database)
+
+    def test_v3_database_without_valid_chain_guards_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "missing-chain-guards.sqlite3"
+            with SQLiteEvidenceRepository(database):
+                pass
+            connection = sqlite3.connect(database)
+            try:
+                connection.execute("DROP TRIGGER evidence_event_chain_no_update")
+                connection.commit()
+            finally:
+                connection.close()
+            with self.assertRaisesRegex(MigrationIntegrityError, "append-only triggers are missing"):
+                SQLiteEvidenceRepository(database)
 
     def test_verify_history_rejects_missing_table(self) -> None:
         connection = sqlite3.connect(":memory:")
