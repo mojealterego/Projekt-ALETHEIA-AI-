@@ -17,9 +17,12 @@ Zasada wykonania: punkt po punkcie, bez przeskakiwania warunków akceptacji. Zak
 - [x] 1.4 Port repozytorium oddzielający domenę od infrastruktury.
 - [x] 1.5 Pamięciowy magazyn append-only z blokadą współbieżności.
 - [x] 1.6 Idempotencja i konflikt przy ponownym użyciu klucza.
-- [x] 1.7 Testy jednostkowe pierwszego pionowego wycinka.
+- [x] 1.7 Testy jednostkowe pierwszego pionowego wycinka — 30 testów, 100% pokrycia instrukcji i gałęzi.
 - [ ] 1.8 Polityka pochodzenia i autoryzacji statusów weryfikacji.
-- [ ] 1.9 Trwały ledger transakcyjny, migracje i odtwarzanie po awarii.
+- [x] 1.9a Trwały adapter SQLite z WAL, transakcjami i unikalnym kluczem idempotencji.
+- [x] 1.9b Kontrola wersji schematu i blokada UPDATE/DELETE na poziomie bazy.
+- [x] 1.9c Test odtworzenia po ponownym otwarciu oraz wykrywania naruszonego payloadu.
+- [ ] 1.9d Runner migracji kolejnych wersji oraz zweryfikowany backup/restore.
 - [ ] 1.10 Łańcuch hashy, podpisy, kontrola replay i eksport audytowy.
 - [ ] 1.11 Kontrakty przejść statusów i testy właściwościowe.
 
