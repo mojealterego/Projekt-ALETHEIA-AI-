@@ -27,6 +27,10 @@ Wejście użytkownika, dokumenty zewnętrzne, wyniki modeli, logi repozytoriów 
 | Fałszywa niezależność checkerów | Rejestr wspólnych zależności i wersji |
 | Utrata łączności | Lokalny tryb pracy i kolejka do późniejszej synchronizacji |
 
+## Walidacja metadanych
+
+Metadane rekordu są przyjmowane jako obiekt JSON, a nie dowolny fragment tekstu. Odrzucane są powtórzone klucze, wartości niefinitywne, niepoprawne JSON i zagnieżdżenie przekraczające 64 poziomy. Wartości są kanonikalizowane przed obliczeniem skrótu.
+
 ## Obecne ograniczenia implementacji
 
 Pamięciowy adapter jest bezpieczny współbieżnie w obrębie jednego procesu, ale nie zapewnia trwałości po restarcie, blokad międzyprocesowych, uwierzytelniania, autoryzacji, szyfrowania ani odporności na administratora hosta. Hash SHA-256 identyfikuje treść, lecz bez podpisu nie uwierzytelnia autora. Nie należy używać tego adaptera do przechowywania produkcyjnych dowodów.
