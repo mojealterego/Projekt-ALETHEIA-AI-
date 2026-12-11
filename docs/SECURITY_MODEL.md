@@ -41,6 +41,10 @@ Pamięciowy adapter jest bezpieczny współbieżnie w obrębie jednego procesu, 
 
 Podpis Ed25519 potwierdza, że posiadacz zarejestrowanego klucza podpisał określony wynik; sam w sobie nie dowodzi poprawności matematycznej artefaktu. Rejestr nadal wymaga zaufanego procesu provisioning/rotacji kluczy. Deklarowane rozłączne zależności checkerów nie stanowią dowodu rzeczywistej niezależności. Nie należy traktować obecnego magazynu jako odpornego na administratora hosta ani używać go jako jedynego repozytorium produkcyjnych dowodów.
 
+## Cykl życia i współbieżność
+
+`ClaimLifecycle` wymusza graf przejść, stabilny claim hash, idempotencję i terminalność REFUTED. Obecna blokada jest lokalna dla jednej instancji procesu. Dwa niezależne procesy mogłyby równolegle przeczytać ten sam stan i próbować zapisać konkurencyjne przejścia. Nie wolno wdrażać wielu workerów zapisujących statusy, dopóki compare-and-append/CAS nie zostanie przeniesione do transakcji SQLite i zabezpieczone testami wieloprocesowymi.
+
 ## Minimalne reguły operacyjne
 
 - Nie zapisuj tokenów, haseł, kluczy API ani prywatnych danych w rekordach dowodowych.
