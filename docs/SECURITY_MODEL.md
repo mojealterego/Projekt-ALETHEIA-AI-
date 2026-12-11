@@ -33,7 +33,7 @@ Metadane rekordu są przyjmowane jako obiekt JSON, a nie dowolny fragment tekstu
 
 ## Obecne ograniczenia implementacji
 
-Pamięciowy adapter jest bezpieczny współbieżnie w obrębie jednego procesu, ale nie zapewnia trwałości po restarcie. SQLite zapewnia trwały, transakcyjny magazyn lokalny, ograniczenia UNIQUE, WAL, blokady UPDATE/DELETE i kontrolę skrótu przy odczycie. Triggery chronią przed przypadkową modyfikacją, ale administrator pliku bazy może je usunąć; nie są granicą bezpieczeństwa wobec uprzywilejowanego operatora. Brakuje szyfrowania, uwierzytelniania, autoryzacji, podpisów, łańcucha hashy, forward-migracji i zweryfikowanego backup/restore.
+Pamięciowy adapter jest bezpieczny współbieżnie w obrębie jednego procesu, ale nie zapewnia trwałości po restarcie. SQLite zapewnia trwały, transakcyjny magazyn lokalny, ograniczenia UNIQUE, WAL, blokady UPDATE/DELETE i kontrolę skrótu przy odczycie. Backup wykorzystuje SQLite Backup API, sprawdza `integrity_check`, porównuje rekordy, a nowy plik publikuje bez nadpisywania istniejącego. Restore wykonuje ponowną walidację. Triggery chronią przed przypadkową modyfikacją, ale administrator pliku bazy może je usunąć; nie są granicą bezpieczeństwa wobec uprzywilejowanego operatora. Brakuje szyfrowania, uwierzytelniania, autoryzacji, podpisów, łańcucha hashy i forward-migracji.
 
 Hash SHA-256 identyfikuje treść, lecz bez podpisu nie uwierzytelnia autora. Nie należy traktować obecnego magazynu jako odpornego na administratora hosta ani używać go jako jedynego repozytorium produkcyjnych dowodów.
 
