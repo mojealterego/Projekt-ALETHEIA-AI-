@@ -17,7 +17,7 @@ Zasada wykonania: punkt po punkcie, bez przeskakiwania warunków akceptacji. Zak
 - [x] 1.4 Port repozytorium oddzielający domenę od infrastruktury.
 - [x] 1.5 Pamięciowy magazyn append-only z blokadą współbieżności.
 - [x] 1.6 Idempotencja i konflikt przy ponownym użyciu klucza.
-- [x] 1.7 Testy całego pakietu — 111 testów, 100% pokrycia instrukcji i gałęzi w lokalnym runnerze.
+- [x] 1.7 Testy całego pakietu — 114 testów, 100% pokrycia instrukcji i gałęzi w lokalnym runnerze.
 - [x] 1.8a Rejestr zaufanych weryfikatorów z przypiętymi kluczami publicznymi Ed25519.
 - [x] 1.8b Podpisane atestacje obejmujące claim/input/artifact hash, wersję, build i wynik.
 - [x] 1.8c Fail-closed autoryzacja statusów FORMALLY_CHECKED / INDEPENDENTLY_CHECKED / REFUTED.
@@ -28,7 +28,7 @@ Zasada wykonania: punkt po punkcie, bez przeskakiwania warunków akceptacji. Zak
 - [x] 1.9c Test odtworzenia po ponownym otwarciu oraz wykrywania naruszonego payloadu.
 - [x] 1.9d Zweryfikowany backup/restore SQLite do nowej ścieżki, bez nadpisywania istniejącego celu.
 - [x] 1.9e Runner migracji wersjonowanych z SHA-256 checksumami i niezmienną historią.
-- [x] 1.9f Migracja świeżej bazy v0→v2 oraz kontrolowane przyjęcie legacy v1→v2.
+- [x] 1.9f Migracja świeżej bazy v0→v3 oraz kontrolowane przyjęcie legacy v1/v2→v3.
 - [x] 1.9g Walidacja schematu legacy, blokady historii, rollback błędnej migracji i testy uszkodzonej historii.
 - [ ] 1.9h Procedura migracji do przyszłych schematów, backup pre-migration i udokumentowany operator recovery.
 - [x] 1.10a Podpisy Ed25519 poszczególnych atestacji weryfikatorów.
