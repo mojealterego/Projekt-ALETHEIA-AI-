@@ -42,14 +42,16 @@ Pierwsza implementacja zawiera:
 - deterministyczne JSON i SHA-256;
 - port `EvidenceRepository`;
 - `EvidenceLedger` jako przypadek użycia;
-- `InMemoryEvidenceRepository`, zabezpieczony blokadą i przeznaczony do testów/symulacji;
-- idempotencję per klucz oraz konflikt przy innym payloadzie.
+- `InMemoryEvidenceRepository` do testów i symulacji;
+- `SQLiteEvidenceRepository` z WAL, transakcją `BEGIN IMMEDIATE`, ograniczeniem UNIQUE i idempotencją;
+- triggery zabraniające UPDATE/DELETE oraz kontrolę kanonicznego JSON i skrótu podczas odczytu;
+- lokalne testy kontraktów, odtwarzania po ponownym otwarciu i współbieżności.
 
-To nie jest jeszcze trwały ledger: nie ma transakcyjnej bazy, podpisów, łańcucha hashy, synchronizacji ani polityki retencji.
+SQLite jest adapterem trwałego, lokalnego magazynu. Nie zastępuje jeszcze produkcyjnego rozproszonego ledgeru. Wersja schematu jest kontrolowana przez `PRAGMA user_version`; automatyczny runner migracji kolejnych wersji i procedura backup/restore pozostają do wykonania.
 
 ## Kontrakt EvidenceRecord
 
-Każdy rekord wymaga niepustych `claim_id`, `statement`, `producer`; poprawnego rodzaju i statusu; czasu ze strefą; list tekstowych; obiektu JSON w metadanych. Czas jest normalizowany do UTC. Metadane są kanonikalizowane, a ich niepoprawne lub niebezpieczne wartości (np. NaN) odrzucane.
+Każdy rekord wymaga niepustych `claim_id`, `statement`, `producer`; poprawnego rodzaju i statusu; czasu ze strefą; list tekstowych; obiektu JSON w metadanych. Czas jest normalizowany do UTC. Metadane są kanonikalizowane; duplikaty kluczy, wartości niefinitywne, niepoprawne JSON i zagnieżdżenie powyżej 64 poziomów są odrzucane.
 
 Skrót to SHA-256 kanonicznej reprezentacji wszystkich pól rekordu. Skrót zapewnia identyfikację treści, nie dowodzi prawdziwości twierdzenia ani autentyczności producenta.
 
