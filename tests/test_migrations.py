@@ -75,7 +75,7 @@ class MigrationTests(unittest.TestCase):
                         "INSERT INTO evidence_events(idempotency_key, record_hash, canonical_json) VALUES (?, ?, ?)",
                         ("legacy-key", record.content_hash, record.canonical_json()),
                     )
-            connection.execute("undefined = 1")
+            connection.execute("PRAGMA user_version = 1")
             connection.commit()
         finally:
             connection.close()
@@ -88,7 +88,7 @@ class MigrationTests(unittest.TestCase):
             connection = sqlite3.connect(database)
             connection.row_factory = sqlite3.Row
             try:
-                self.assertEqual(connection.execute("undefined").fetchone()[0], 3)
+                self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 3)
                 rows = connection.execute(
                     "SELECT version, migration_id, checksum, applied_at FROM schema_migrations ORDER BY version"
                 ).fetchall()
@@ -111,8 +111,8 @@ class MigrationTests(unittest.TestCase):
                 self.assertEqual(upgraded.list_records(), (record,))
             connection = sqlite3.connect(database)
             try:
-                self.assertEqual(connection.execute("undefined").fetchone()[0], 2)
-                self.assertEqual(connection.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0], 2)
+                self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 3)
+                self.assertEqual(connection.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0], 3)
             finally:
                 connection.close()
 
@@ -125,7 +125,7 @@ class MigrationTests(unittest.TestCase):
                 pass
             connection = sqlite3.connect(database)
             try:
-                self.assertEqual(connection.execute("undefined").fetchone()[0], 2)
+                self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 2)
                 self.assertEqual(connection.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0], 2)
             finally:
                 connection.close()
@@ -135,7 +135,7 @@ class MigrationTests(unittest.TestCase):
             with self.subTest(version=version), tempfile.TemporaryDirectory() as directory:
                 database = Path(directory) / "unsupported.sqlite3"
                 connection = sqlite3.connect(database)
-                connection.execute(f"undefined = {version}")
+                connection.execute(f"PRAGMA user_version = {version}")
                 connection.close()
                 with self.assertRaises(SchemaVersionError):
                     SQLiteEvidenceRepository(database)
@@ -144,7 +144,7 @@ class MigrationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             database = Path(directory) / "missing-history.sqlite3"
             connection = sqlite3.connect(database)
-            connection.execute("undefined = 2")
+            connection.execute("PRAGMA user_version = 2")
             connection.close()
             with self.assertRaisesRegex(MigrationIntegrityError, "history is missing"):
                 SQLiteEvidenceRepository(database)
@@ -177,7 +177,7 @@ class MigrationTests(unittest.TestCase):
             )
             connection.execute("CREATE TRIGGER evidence_events_no_update BEFORE UPDATE ON evidence_events BEGIN SELECT RAISE(ABORT, 'append-only'); END")
             connection.execute("CREATE TRIGGER evidence_events_no_delete BEFORE DELETE ON evidence_events BEGIN SELECT RAISE(ABORT, 'append-only'); END")
-            connection.execute("undefined = 1")
+            connection.execute("PRAGMA user_version = 1")
             connection.close()
             with self.assertRaisesRegex(MigrationIntegrityError, "constraints do not match"):
                 SQLiteEvidenceRepository(database)
@@ -296,7 +296,7 @@ class MigrationTests(unittest.TestCase):
                 "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='transient_table'"
             ).fetchone()
         )
-        self.assertEqual(connection.execute("undefined").fetchone()[0], 0)
+        self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 0)
         connection.close()
 
     def test_migration_checksum_is_deterministic(self) -> None:
