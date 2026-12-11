@@ -2,9 +2,11 @@ from __future__ import annotations
 
 from datetime import datetime
 import json
+import os
 from os import fspath
 from pathlib import Path
 import sqlite3
+import tempfile
 from threading import RLock
 from typing import Any
 
@@ -207,6 +209,85 @@ class SQLiteEvidenceRepository:
                 "SELECT record_hash, canonical_json FROM evidence_events ORDER BY sequence ASC"
             ).fetchall()
             return tuple(self._decode_record(row["canonical_json"], row["record_hash"]) for row in rows)
+
+    def backup_to(self, destination_path: str | Path) -> Path:
+        """Create and verify a new backup without overwriting an existing path."""
+        raw_path = fspath(destination_path)
+        if not isinstance(raw_path, str) or not raw_path.strip() or raw_path == ":memory:":
+            raise ValueError("destination_path must be a non-empty filesystem path")
+        destination = Path(raw_path).expanduser().resolve()
+        destination.parent.mkdir(parents=True, exist_ok=True)
+
+        temporary_path: Path | None = None
+        with self._lock:
+            self._ensure_open()
+            source_row = self._connection.execute("PRAGMA database_list").fetchone()
+            source_name = str(source_row[2]) if source_row is not None else ":memory:"
+            if source_name and source_name != ":memory:":
+                if Path(source_name).resolve() == destination:
+                    raise ValueError("backup destination must differ from source database")
+            if destination.exists():
+                raise FileExistsError(f"backup destination already exists: {destination}")
+
+            self.list_records()
+            file_descriptor, temporary_name = tempfile.mkstemp(
+                prefix=f".{destination.name}.", suffix=".tmp", dir=destination.parent
+            )
+            os.close(file_descriptor)
+            temporary_path = Path(temporary_name)
+            try:
+                backup_connection = sqlite3.connect(str(temporary_path), isolation_level=None)
+                try:
+                    self._connection.backup(backup_connection)
+                    check = backup_connection.execute("PRAGMA integrity_check").fetchone()
+                    if check is None or check[0] != "ok":
+                        raise CorruptLedgerError("SQLite backup failed integrity_check")
+                finally:
+                    backup_connection.close()
+
+                with SQLiteEvidenceRepository(temporary_path) as verified_backup:
+                    verified_records = verified_backup.list_records()
+                if verified_records != self.list_records():
+                    raise CorruptLedgerError("backup verification found a record mismatch")
+
+                with temporary_path.open("rb") as backup_file:
+                    os.fsync(backup_file.fileno())
+                os.link(temporary_path, destination)
+                temporary_path.unlink()
+                temporary_path = None
+                directory_fd = os.open(destination.parent, os.O_RDONLY)
+                try:
+                    os.fsync(directory_fd)
+                finally:
+                    os.close(directory_fd)
+                return destination
+            finally:
+                if temporary_path is not None:
+                    temporary_path.unlink(missing_ok=True)
+
+    @classmethod
+    def restore_from_backup(
+        cls, backup_path: str | Path, destination_path: str | Path
+    ) -> Path:
+        """Restore to a new path only; validates the source and published copy."""
+        raw_destination = fspath(destination_path)
+        if not isinstance(raw_destination, str) or not raw_destination.strip():
+            raise ValueError("destination_path must be a non-empty filesystem path")
+        destination = Path(raw_destination).expanduser().resolve()
+        if destination.exists():
+            raise FileExistsError(f"restore destination already exists: {destination}")
+        with cls(backup_path) as backup_repository:
+            expected_records = backup_repository.list_records()
+            restored_path = backup_repository.backup_to(destination)
+        try:
+            with cls(restored_path) as restored_repository:
+                actual_records = restored_repository.list_records()
+            if actual_records != expected_records:
+                raise CorruptLedgerError("restored database does not match verified backup")
+        except Exception:
+            restored_path.unlink(missing_ok=True)
+            raise
+        return restored_path
 
     def close(self) -> None:
         with self._lock:
