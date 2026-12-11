@@ -18,6 +18,7 @@ Pierwszy pionowy wycinek obejmuje:
 - trwały adapter SQLite w trybie WAL, z transakcjami i wersjonowanymi migracjami v0→v2;
 - blokady SQL UPDATE/DELETE, checksumy migracji, kontrolę migracji v1→v2 i odtworzenie po ponownym otwarciu;
 - zweryfikowane kopie SQLite oraz odtworzenie do nowej ścieżki bez nadpisywania istniejących plików;
+- globalny łańcuch hashy SHA-256, canonical JSON audit export i niezależny verifier eksportu;
 - podpisane poświadczenia Ed25519 wiążące twierdzenie, wejście, artefakt i build weryfikatora;
 - fail-closed rejestr zaufanych weryfikatorów oraz ponowna walidacja podpisów przy odczycie ledgeru;
 - lokalne testy pozytywne, negatywne, awaryjne, współbieżności i integracji SQLite — 65 testów, 100% pokrycia instrukcji i gałęzi.
