@@ -170,6 +170,7 @@ class MigrationBackupTests(unittest.TestCase):
             manifest_path = Path(f"{backup}.manifest.json")
             original = json.loads(manifest_path.read_text(encoding="utf-8"))
             invalid_pending = (
+                [],
                 [{"version": 3, "migration_id": "003"}],
                 [
                     {"version": 2, "migration_id": "002", "checksum": "bad"},
