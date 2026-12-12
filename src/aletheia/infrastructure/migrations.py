@@ -5,8 +5,10 @@ from datetime import datetime, timezone
 import hashlib
 import sqlite3
 from typing import Callable
+from pathlib import Path
 
 from aletheia.domain.event import GENESIS_EVENT_HASH, compute_event_hash
+from aletheia.infrastructure.migration_backup import create_pre_migration_backup
 
 
 class SchemaVersionError(RuntimeError):
@@ -126,12 +128,16 @@ def _table_exists(connection: sqlite3.Connection, table_name: str) -> bool:
     return row is not None
 
 
+def _ensure_migration_history_in_transaction(connection: sqlite3.Connection) -> None:
+    connection.execute(_CREATE_MIGRATION_HISTORY)
+    connection.execute(_CREATE_MIGRATION_HISTORY_NO_UPDATE)
+    connection.execute(_CREATE_MIGRATION_HISTORY_NO_DELETE)
+
+
 def _ensure_migration_history(connection: sqlite3.Connection) -> None:
     connection.execute("BEGIN IMMEDIATE")
     try:
-        connection.execute(_CREATE_MIGRATION_HISTORY)
-        connection.execute(_CREATE_MIGRATION_HISTORY_NO_UPDATE)
-        connection.execute(_CREATE_MIGRATION_HISTORY_NO_DELETE)
+        _ensure_migration_history_in_transaction(connection)
         connection.execute("COMMIT")
     except Exception:
         if connection.in_transaction:
@@ -175,21 +181,25 @@ def _validate_legacy_v1_schema(connection: sqlite3.Connection) -> None:
             raise MigrationIntegrityError("schema version 1 append-only triggers are missing or invalid")
 
 
-def _record_legacy_v1(connection: sqlite3.Connection) -> None:
+def _record_legacy_v1_in_transaction(connection: sqlite3.Connection) -> None:
     migration = MIGRATIONS[0]
     _validate_legacy_v1_schema(connection)
+    connection.execute(
+        "INSERT INTO schema_migrations(version, migration_id, checksum, applied_at) "
+        "VALUES (?, ?, ?, ?)",
+        (
+            migration.version,
+            migration.migration_id,
+            migration.checksum,
+            datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z"),
+        ),
+    )
+
+
+def _record_legacy_v1(connection: sqlite3.Connection) -> None:
     connection.execute("BEGIN IMMEDIATE")
     try:
-        connection.execute(
-            "INSERT INTO schema_migrations(version, migration_id, checksum, applied_at) "
-            "VALUES (?, ?, ?, ?)",
-            (
-                migration.version,
-                migration.migration_id,
-                migration.checksum,
-                datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z"),
-            ),
-        )
+        _record_legacy_v1_in_transaction(connection)
         connection.execute("COMMIT")
     except Exception:
         if connection.in_transaction:
@@ -197,24 +207,30 @@ def _record_legacy_v1(connection: sqlite3.Connection) -> None:
         raise
 
 
+def _apply_migration_in_transaction(
+    connection: sqlite3.Connection, migration: Migration
+) -> None:
+    for statement in migration.statements:
+        connection.execute(statement)
+    if migration.backfill is not None:
+        migration.backfill(connection)
+    connection.execute(
+        "INSERT INTO schema_migrations(version, migration_id, checksum, applied_at) "
+        "VALUES (?, ?, ?, ?)",
+        (
+            migration.version,
+            migration.migration_id,
+            migration.checksum,
+            datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z"),
+        ),
+    )
+    connection.execute(f"PRAGMA user_version = {migration.version}")
+
+
 def _apply_migration(connection: sqlite3.Connection, migration: Migration) -> None:
     connection.execute("BEGIN IMMEDIATE")
     try:
-        for statement in migration.statements:
-            connection.execute(statement)
-        if migration.backfill is not None:
-            migration.backfill(connection)
-        connection.execute(
-            "INSERT INTO schema_migrations(version, migration_id, checksum, applied_at) "
-            "VALUES (?, ?, ?, ?)",
-            (
-                migration.version,
-                migration.migration_id,
-                migration.checksum,
-                datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z"),
-            ),
-        )
-        connection.execute(f"PRAGMA user_version = {migration.version}")
+        _apply_migration_in_transaction(connection, migration)
         connection.execute("COMMIT")
     except Exception:
         if connection.in_transaction:
@@ -297,34 +313,79 @@ def _verify_history(connection: sqlite3.Connection, current_version: int) -> Non
             previous_hash = expected_hash
 
 
-def apply_schema_migrations(connection: sqlite3.Connection) -> int:
-    """Upgrade a database atomically, recording immutable, checksummed migrations."""
-    version_row = connection.execute("PRAGMA user_version").fetchone()
-    current_version = int(version_row[0])
+def apply_schema_migrations(
+    connection: sqlite3.Connection,
+    backup_directory: str | Path | None = None,
+    backup_callback: Callable[[Path], None] | None = None,
+) -> int:
+    """Back up and upgrade a database in one reserved SQLite write transaction."""
+    if not isinstance(connection, sqlite3.Connection):
+        raise TypeError("connection must be a sqlite3.Connection")
+    if backup_callback is not None and not callable(backup_callback):
+        raise TypeError("backup_callback must be callable")
+
+    initial_version = int(connection.execute("PRAGMA user_version").fetchone()[0])
     latest_version = MIGRATIONS[-1].version
-    if current_version < 0 or current_version > latest_version:
+    if initial_version < 0 or initial_version > latest_version:
         raise SchemaVersionError(
-            f"database schema version {current_version} is outside supported range 0..{latest_version}"
+            f"database schema version {initial_version} is outside supported range 0..{latest_version}"
         )
+    if initial_version == latest_version:
+        _verify_history(connection, initial_version)
+        return initial_version
 
-    if not _table_exists(connection, "schema_migrations"):
-        if current_version == 1:
-            _ensure_migration_history(connection)
-            _record_legacy_v1(connection)
-        elif current_version == 0:
-            _ensure_migration_history(connection)
+    connection.execute("BEGIN IMMEDIATE")
+    try:
+        current_version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+        if current_version < 0 or current_version > latest_version:
+            raise SchemaVersionError(
+                f"database schema version {current_version} is outside supported range 0..{latest_version}"
+            )
+        if current_version == latest_version:
+            _verify_history(connection, current_version)
+            connection.execute("COMMIT")
+            return current_version
+
+        pending = [
+            {
+                "version": migration.version,
+                "migration_id": migration.migration_id,
+                "checksum": migration.checksum,
+            }
+            for migration in MIGRATIONS[current_version:]
+        ]
+        backup_path = create_pre_migration_backup(
+            connection,
+            latest_version,
+            backup_directory=backup_directory,
+            pending_migrations=pending,
+        )
+        if backup_path is not None and backup_callback is not None:
+            backup_callback(backup_path)
+
+        if not _table_exists(connection, "schema_migrations"):
+            if current_version == 1:
+                _ensure_migration_history_in_transaction(connection)
+                _record_legacy_v1_in_transaction(connection)
+            elif current_version == 0:
+                _ensure_migration_history_in_transaction(connection)
+            else:
+                raise MigrationIntegrityError("migration history is missing for a versioned database")
+
+        if current_version == 0:
+            for migration in MIGRATIONS:
+                _apply_migration_in_transaction(connection, migration)
+                current_version = migration.version
         else:
-            raise MigrationIntegrityError("migration history is missing for a versioned database")
+            _verify_history(connection, current_version)
+            for migration in MIGRATIONS[current_version:]:
+                _apply_migration_in_transaction(connection, migration)
+                current_version = migration.version
 
-    if current_version == 0:
-        for migration in MIGRATIONS:
-            _apply_migration(connection, migration)
-            current_version = migration.version
-    else:
         _verify_history(connection, current_version)
-        for migration in MIGRATIONS[current_version:]:
-            _apply_migration(connection, migration)
-            current_version = migration.version
-
-    _verify_history(connection, current_version)
-    return current_version
+        connection.execute("COMMIT")
+        return current_version
+    except Exception:
+        if connection.in_transaction:
+            connection.execute("ROLLBACK")
+        raise
