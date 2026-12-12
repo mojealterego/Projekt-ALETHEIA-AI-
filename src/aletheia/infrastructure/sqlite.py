@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import datetime
+import hashlib
 import json
 import os
 from os import fspath
@@ -20,10 +22,10 @@ from aletheia.domain.event import EvidenceEvent, GENESIS_EVENT_HASH
 from aletheia.infrastructure.migration_backup import (
     InvalidMigrationBackup,
     MigrationBackupError,
-    inspect_pre_migration_backup,
     restore_pre_migration_backup,
 )
 from aletheia.infrastructure.migrations import (
+    MIGRATIONS,
     MigrationIntegrityError,
     SchemaVersionError,
     _validate_legacy_v1_schema,
