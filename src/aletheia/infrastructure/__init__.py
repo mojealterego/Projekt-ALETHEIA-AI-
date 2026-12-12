@@ -4,6 +4,7 @@ from aletheia.infrastructure.memory import InMemoryEvidenceRepository
 from aletheia.infrastructure.migrations import MigrationIntegrityError
 from aletheia.infrastructure.sqlite import (
     CorruptLedgerError,
+    MigrationBackupError,
     RepositoryClosed,
     SQLiteEvidenceRepository,
     SchemaVersionError,
@@ -12,6 +13,7 @@ from aletheia.infrastructure.sqlite import (
 __all__ = [
     "CorruptLedgerError",
     "InMemoryEvidenceRepository",
+    "MigrationBackupError",
     "MigrationIntegrityError",
     "RepositoryClosed",
     "SQLiteEvidenceRepository",
