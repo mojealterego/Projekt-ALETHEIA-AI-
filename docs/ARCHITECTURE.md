@@ -50,8 +50,10 @@ Pierwsza implementacja zawiera:
 - hash rekordu oraz hash zdarzenia są wstawiane w jednej transakcji; odczyt rekonstruuje i sprawdza cały łańcuch oraz zgodność każdego klucza i skrótu rekordu bazowego;
 - kontrola startowa porównuje liczbę rekordów i linków, sekwencje, poprzednie hashe i hash zdarzenia; odrzuca osierocone linki i rekordy odłączone od łańcucha;
 - triggery zabraniające UPDATE/DELETE oraz kontrolę kanonicznego JSON i skrótu podczas odczytu;
-- kopie przez SQLite Backup API, kontrola `integrity_check`, porównanie wszystkich rekordów oraz atomowa publikacja nowego pliku bez nadpisania istniejącego celu;
-- restore do nowej ścieżki z ponowną kontrolą rekordów;
+- `migration_backup.py`: kopia przedmigracyjna w obrębie zarezerwowanej transakcji `BEGIN IMMEDIATE`, utworzona przez SQLite Backup API z manifestem SHA-256 pliku i logicznej zawartości;
+- migracja jest przerywana, jeżeli kopia lub manifest nie mogą zostać utworzone i zweryfikowane;
+- restore do nowej ścieżki z kontrolą manifestu, `integrity_check` i porównaniem digestu; przywracana jest dokładna stara wersja schematu, bez automatycznej migracji;
+- `scripts/recover_database.py` udostępnia operatorowi odtwarzanie i raport JSON;
 - kanoniczny JSON audit export z event count, genesis hash i root hash, weryfikowalny bez dostępu do SQLite;
 - `VerificationAttestation`: podpis Ed25519 wiążący claim/input/artifact hash, tożsamość i build checkera oraz wynik;
 - `VerificationPolicy`: rejestr zaufanych kluczy publicznych, domyślne fail-closed i autoryzacja statusów podniesionego zaufania;
@@ -60,7 +62,7 @@ Pierwsza implementacja zawiera:
 
 Przejścia statusów używają atomowego compare-and-append. Dwa połączenia do tej samej bazy, które bazują na identycznym poprzednim event hash, nie mogą oba zatwierdzić zapisu; przegrana operacja otrzymuje `ConcurrentClaimUpdate`. Test integracyjny sprawdza ten przypadek na dwóch niezależnych połączeniach. Testy osobnych procesów systemowych i długotrwały test obciążeniowy pozostają otwarte.
 
-SQLite jest adapterem trwałego, lokalnego magazynu. Nie zastępuje jeszcze produkcyjnego rozproszonego ledgeru. Wersja schematu jest kontrolowana przez `PRAGMA user_version`; rejestr migracji przechowuje identyfikator i SHA-256 każdej wersji oraz blokuje modyfikację historii. Bieżące migracje prowadzą od świeżej bazy v0 do v3, a rozpoznany legacy v1/v2 przechodzi do v3 z zachowaniem rekordów i backfill łańcucha hashy. Wersja v3 przy starcie porównuje rekordy bazy z odpowiadającymi linkami łańcucha. Nieznany/zmodyfikowany schemat zatrzymuje start. Kopia jest tworzona przez SQLite Backup API, weryfikowana przez `integrity_check` i porównanie treści, a następnie publikowana atomowo do nowego pliku. Restore odmawia nadpisania celu i weryfikuje przywrócone rekordy. Przyszłe wersje wymagają dodania nowego, niezmiennego wpisu migracji.
+SQLite jest adapterem trwałego, lokalnego magazynu. Nie zastępuje jeszcze produkcyjnego rozproszonego ledgeru. Wersja schematu jest kontrolowana przez `PRAGMA user_version`; rejestr migracji przechowuje identyfikator i SHA-256 każdej wersji oraz blokuje modyfikację historii. Bieżące migracje prowadzą od świeżej bazy v0 do v3, a rozpoznany legacy v1/v2 przechodzi do v3 z zachowaniem rekordów i backfill łańcucha hashy. Wersja v3 przy starcie porównuje rekordy bazy z odpowiadającymi linkami łańcucha. Nieznany/zmodyfikowany schemat zatrzymuje start. Przed migracją `apply_schema_migrations` utrzymuje `BEGIN IMMEDIATE`, zapisuje kopię SQLite wraz z manifestem (`backup_file_sha256`, `logical_sha256`, wersja źródłowa i docelowa oraz lista migracji), a dopiero potem zmienia schemat. Niepowodzenie backupu wycofuje transakcję i blokuje upgrade. Restore weryfikuje manifest i publikuje plik do nieistniejącej ścieżki; nie uruchamia migracji. Komenda operatorska znajduje się w `scripts/recover_database.py`. Przyszłe wersje wymagają dodania nowego, niezmiennego wpisu migracji.
 
 ## Kontrakt EvidenceRecord
 
