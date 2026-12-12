@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import hashlib
 import json
 import os
 from os import fspath
@@ -35,6 +36,14 @@ class MigrationBackupError(RuntimeError):
     """Raised when a pre-migration SQLite snapshot cannot be created or verified."""
 
 
+def _sqlite_dump_hash(connection: sqlite3.Connection) -> str:
+    digest = hashlib.sha256()
+    for line in connection.iterdump():
+        digest.update(line.encode("utf-8"))
+        digest.update(b"\n")
+    return digest.hexdigest()
+
+
 def _sqlite_schema_snapshot(connection: sqlite3.Connection) -> tuple[tuple[str, str, str, str], ...]:
     rows = connection.execute(
         "SELECT type, name, tbl_name, COALESCE(sql, '') FROM sqlite_schema "
@@ -64,6 +73,8 @@ def _verified_sqlite_snapshot(
 ) -> Path:
     """Atomically publish a verified SQLite snapshot without replacing any file."""
     temporary_path: Path | None = None
+    published = False
+    completed = False
     try:
         if destination.exists():
             raise FileExistsError(f"snapshot destination already exists: {destination}")
@@ -75,6 +86,7 @@ def _verified_sqlite_snapshot(
             raise MigrationBackupError("source schema version changed during snapshot creation")
         source_schema = _sqlite_schema_snapshot(source)
         source_counts = _sqlite_table_counts(source)
+        source_dump_hash = _sqlite_dump_hash(source)
 
         destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         descriptor, temporary_name = tempfile.mkstemp(
@@ -95,12 +107,15 @@ def _verified_sqlite_snapshot(
                 raise MigrationBackupError("snapshot schema does not match source")
             if _sqlite_table_counts(backup_connection) != source_counts:
                 raise MigrationBackupError("snapshot table counts do not match source")
+            if _sqlite_dump_hash(backup_connection) != source_dump_hash:
+                raise MigrationBackupError("snapshot logical contents do not match source")
         finally:
             backup_connection.close()
 
         with temporary_path.open("rb") as snapshot_file:
             os.fsync(snapshot_file.fileno())
         os.link(temporary_path, destination)
+        published = True
         temporary_path.unlink()
         temporary_path = None
         directory_descriptor = os.open(destination.parent, os.O_RDONLY)
@@ -108,6 +123,7 @@ def _verified_sqlite_snapshot(
             os.fsync(directory_descriptor)
         finally:
             os.close(directory_descriptor)
+        completed = True
         return destination
     except FileExistsError:
         raise
@@ -118,6 +134,8 @@ def _verified_sqlite_snapshot(
     finally:
         if temporary_path is not None:
             temporary_path.unlink(missing_ok=True)
+        if published and not completed:
+            destination.unlink(missing_ok=True)
 
 
 def _validate_snapshot_database(connection: sqlite3.Connection) -> int:
