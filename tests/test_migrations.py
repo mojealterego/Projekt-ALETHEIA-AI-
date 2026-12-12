@@ -3,8 +3,11 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from pathlib import Path
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from aletheia.domain.evidence import ClaimKind, EvidenceRecord, VerificationStatus
 from aletheia.infrastructure.migrations import (
@@ -18,7 +21,7 @@ from aletheia.infrastructure.migrations import (
     _verify_history,
     apply_schema_migrations,
 )
-from aletheia.infrastructure.sqlite import SQLiteEvidenceRepository
+from aletheia.infrastructure.sqlite import MigrationBackupError, SQLiteEvidenceRepository
 
 
 class MigrationTests(unittest.TestCase):
@@ -496,6 +499,159 @@ class MigrationTests(unittest.TestCase):
             self.assertEqual(raw_connection.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0], 0)
             raw_connection.close()
 
+
+    def test_legacy_upgrade_creates_a_verified_pre_migration_snapshot(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            database = root / "legacy.sqlite3"
+            backup_dir = root / "operator-backups"
+            record = self.make_record()
+            self.create_legacy_v1(database, record=record)
+            with SQLiteEvidenceRepository(database, migration_backup_dir=backup_dir) as repository:
+                self.assertEqual(repository.schema_version, 3)
+                backup = repository.pre_migration_backup_path
+                self.assertIsNotNone(backup)
+                self.assertEqual(backup.parent, backup_dir)
+                self.assertTrue(backup.is_file())
+
+            connection = sqlite3.connect(backup)
+            try:
+                self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 1)
+                self.assertEqual(
+                    connection.execute("SELECT COUNT(*) FROM evidence_events").fetchone()[0], 1
+                )
+                self.assertIsNone(
+                    connection.execute(
+                        "SELECT 1 FROM sqlite_schema WHERE name='schema_migrations'"
+                    ).fetchone()
+                )
+            finally:
+                connection.close()
+
+    def test_fresh_database_does_not_create_unnecessary_migration_backup(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with SQLiteEvidenceRepository(root / "fresh.sqlite3") as repository:
+                self.assertEqual(repository.schema_version, 3)
+                self.assertIsNone(repository.pre_migration_backup_path)
+            self.assertFalse((root / ".aletheia-backups").exists())
+
+    def test_current_schema_reopen_does_not_create_migration_backup(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            database = root / "current.sqlite3"
+            with SQLiteEvidenceRepository(database):
+                pass
+            with SQLiteEvidenceRepository(database) as reopened:
+                self.assertEqual(reopened.schema_version, 3)
+                self.assertIsNone(reopened.pre_migration_backup_path)
+            self.assertFalse((root / ".aletheia-backups").exists())
+
+    def test_backup_failure_prevents_any_schema_migration(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "legacy.sqlite3"
+            self.create_legacy_v1(database, record=self.make_record())
+            with patch(
+                "aletheia.infrastructure.sqlite._verified_sqlite_snapshot",
+                side_effect=MigrationBackupError("simulated backup device failure"),
+            ):
+                with self.assertRaisesRegex(MigrationBackupError, "simulated"):
+                    SQLiteEvidenceRepository(database)
+            connection = sqlite3.connect(database)
+            try:
+                self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 1)
+                self.assertIsNone(
+                    connection.execute(
+                        "SELECT 1 FROM sqlite_schema WHERE name='schema_migrations'"
+                    ).fetchone()
+                )
+            finally:
+                connection.close()
+
+    def test_failed_upgrade_keeps_recoverable_snapshot_at_original_schema_version(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            database = root / "legacy-with-conflict.sqlite3"
+            record = self.make_record()
+            self.create_legacy_v1(database, record=record)
+            connection = sqlite3.connect(database)
+            try:
+                connection.execute("CREATE TABLE evidence_event_chain (unexpected_column TEXT)")
+                connection.commit()
+            finally:
+                connection.close()
+
+            with self.assertRaises(sqlite3.OperationalError):
+                SQLiteEvidenceRepository(database)
+            backups = list((root / ".aletheia-backups").glob("*.sqlite3"))
+            self.assertEqual(len(backups), 1)
+            restored = root / "recovered-v1.sqlite3"
+            SQLiteEvidenceRepository.restore_snapshot_from_backup(backups[0], restored)
+            connection = sqlite3.connect(restored)
+            try:
+                self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 1)
+                self.assertEqual(
+                    connection.execute("SELECT canonical_json FROM evidence_events").fetchone()[0],
+                    record.canonical_json(),
+                )
+                self.assertIsNone(
+                    connection.execute(
+                        "SELECT 1 FROM sqlite_schema WHERE name='schema_migrations'"
+                    ).fetchone()
+                )
+            finally:
+                connection.close()
+
+    def test_snapshot_restore_refuses_overwrite_and_invalid_source(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            backup = root / "not-sqlite.sqlite3"
+            backup.write_text("not a database", encoding="utf-8")
+            existing = root / "existing.sqlite3"
+            existing.write_bytes(b"keep")
+            with self.assertRaises(FileExistsError):
+                SQLiteEvidenceRepository.restore_snapshot_from_backup(backup, existing)
+            with self.assertRaises(sqlite3.DatabaseError):
+                SQLiteEvidenceRepository.restore_snapshot_from_backup(
+                    backup, root / "must-not-exist.sqlite3"
+                )
+            self.assertFalse((root / "must-not-exist.sqlite3").exists())
+            self.assertEqual(existing.read_bytes(), b"keep")
+
+    def test_operator_recovery_cli_restores_exact_legacy_version(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "legacy.sqlite3"
+            self.create_legacy_v1(source, record=self.make_record())
+            with SQLiteEvidenceRepository(source) as upgraded:
+                backup = upgraded.pre_migration_backup_path
+                self.assertIsNotNone(backup)
+            destination = root / "operator-restored.sqlite3"
+            project_root = Path(__file__).resolve().parents[1]
+            completed = subprocess.run(
+                [
+                    sys.executable,
+                    str(project_root / "scripts" / "recover_database.py"),
+                    "--backup", str(backup),
+                    "--destination", str(destination),
+                ],
+                cwd=project_root,
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            import json
+            result = json.loads(completed.stdout)
+            self.assertEqual(result["status"], "restored")
+            self.assertEqual(result["schema_version"], 1)
+            self.assertFalse(result["migration_applied"])
+            connection = sqlite3.connect(destination)
+            try:
+                self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 1)
+            finally:
+                connection.close()
 
 if __name__ == "__main__":
     unittest.main()
