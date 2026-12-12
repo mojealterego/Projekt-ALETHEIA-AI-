@@ -319,7 +319,7 @@ def inspect_pre_migration_backup(backup_path: str | Path) -> dict[str, Any]:
         ):
             raise InvalidMigrationBackup("backup manifest migration checksum is invalid")
         previous_version = version
-    if pending and previous_version != target_version:
+    if previous_version != target_version:
         raise InvalidMigrationBackup("backup manifest migration range is incomplete")
     if _file_digest(path) != manifest["backup_file_sha256"]:
         raise InvalidMigrationBackup("backup file SHA-256 does not match manifest")
