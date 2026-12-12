@@ -17,7 +17,7 @@ Zasada wykonania: punkt po punkcie, bez przeskakiwania warunków akceptacji. Zak
 - [x] 1.4 Port repozytorium oddzielający domenę od infrastruktury.
 - [x] 1.5 Pamięciowy magazyn append-only z blokadą współbieżności.
 - [x] 1.6 Idempotencja i konflikt przy ponownym użyciu klucza.
-- [x] 1.7 Testy całego pakietu — 145 testów, 100% pokrycia instrukcji i gałęzi w lokalnym runnerze.
+- [ ] 1.7 Ponownie uruchomić cały pakiet po dodaniu `migration_backup.py`; wcześniejszy pomiar 145 testów / 100% pokrycia jest historyczny i nie potwierdza obecnego zestawu.
 - [x] 1.8a Rejestr zaufanych weryfikatorów z przypiętymi kluczami publicznymi Ed25519.
 - [x] 1.8b Podpisane atestacje obejmujące claim/input/artifact hash, wersję, build i wynik.
 - [x] 1.8c Fail-closed autoryzacja statusów FORMALLY_CHECKED / INDEPENDENTLY_CHECKED / REFUTED.
@@ -31,6 +31,11 @@ Zasada wykonania: punkt po punkcie, bez przeskakiwania warunków akceptacji. Zak
 - [x] 1.9f Migracja świeżej bazy v0→v3 oraz kontrolowane przyjęcie legacy v1/v2→v3.
 - [x] 1.9g Walidacja schematu legacy, blokady historii, rollback błędnej migracji i testy uszkodzonej historii.
 - [ ] 1.9h Procedura migracji do przyszłych schematów, backup pre-migration i udokumentowany operator recovery.
+  - [x] Implementacja kopii pre-migration w `BEGIN IMMEDIATE` z manifestem SHA-256.
+  - [x] Przerwanie migracji w razie błędu tworzenia lub weryfikacji kopii.
+  - [x] Restore kopii do nowej ścieżki z zachowaniem dokładnej wersji schematu.
+  - [x] CLI `scripts/recover_database.py` oraz testy manifestu, uszkodzenia pliku i odtworzenia.
+  - [ ] Uruchomić pełny lokalny runner po scaleniu implementacji i testów; potwierdzić coverage i test recovery end-to-end.
 - [x] 1.10a Podpisy Ed25519 poszczególnych atestacji weryfikatorów.
 - [x] 1.10b1 Łańcuch zdarzeń SHA-256 z domenowo separowanym payloadem i genesis anchor.
 - [x] 1.10b2 Atomowy append rekordu i linku łańcucha w jednej transakcji SQLite.
