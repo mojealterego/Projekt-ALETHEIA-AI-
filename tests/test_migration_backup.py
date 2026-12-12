@@ -152,16 +152,14 @@ class MigrationBackupTests(unittest.TestCase):
             manifest_path = Path(f"{backup}.manifest.json")
             original = json.loads(manifest_path.read_text(encoding="utf-8"))
             invalid_manifests = (
-                dict(original, source_schema_version=True),
-                dict(original, target_schema_version=1),
-                dict(original, source_database="../legacy.sqlite3"),
-                dict(original, created_at="yesterday"),
-                dict(original, sqlite_integrity_check="failed"),
+                ("boolean source version", dict(original, source_schema_version=True)),
+                ("target not newer", dict(original, target_schema_version=1)),
+                ("source path traversal", dict(original, source_database="../legacy.sqlite3")),
+                ("invalid timestamp", dict(original, created_at="yesterday")),
+                ("invalid integrity state", dict(original, sqlite_integrity_check="failed")),
             )
-            for invalid in invalid_manifests:
-                with self.subTest(field=next(
-                    key for key in invalid if invalid[key] != original.get(key)
-                )):
+            for case, invalid in invalid_manifests:
+                with self.subTest(case=case):
                     manifest_path.write_text(json.dumps(invalid), encoding="utf-8")
                     with self.assertRaises(InvalidMigrationBackup):
                         inspect_pre_migration_backup(backup)
