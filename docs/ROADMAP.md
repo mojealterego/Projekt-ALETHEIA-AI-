@@ -34,6 +34,7 @@ Zasada wykonania: punkt po punkcie, bez przeskakiwania warunków akceptacji. Zak
   - [x] Implementacja kopii pre-migration w `BEGIN IMMEDIATE` z manifestem SHA-256.
   - [x] Przerwanie migracji w razie błędu tworzenia lub weryfikacji kopii.
   - [x] Restore kopii do nowej ścieżki z zachowaniem dokładnej wersji schematu.
+  - [x] Ścisła walidacja manifestu: bezpieczna nazwa źródła, wersje schematu, UTC timestamp, ciągłość migracji i checksumy.
   - [x] CLI `scripts/recover_database.py` oraz testy manifestu, uszkodzenia pliku i odtworzenia.
   - [ ] Uruchomić pełny lokalny runner po scaleniu implementacji i testów; potwierdzić coverage i test recovery end-to-end.
 - [x] 1.10a Podpisy Ed25519 poszczególnych atestacji weryfikatorów.
