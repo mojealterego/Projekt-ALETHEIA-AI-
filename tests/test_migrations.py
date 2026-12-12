@@ -552,7 +552,7 @@ class MigrationTests(unittest.TestCase):
             database = Path(directory) / "legacy.sqlite3"
             self.create_legacy_v1(database, record=self.make_record())
             with patch(
-                "aletheia.infrastructure.sqlite._verified_sqlite_snapshot",
+                "aletheia.infrastructure.migrations.create_pre_migration_backup",
                 side_effect=MigrationBackupError("simulated backup device failure"),
             ):
                 with self.assertRaisesRegex(MigrationBackupError, "simulated"):
