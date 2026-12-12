@@ -164,6 +164,13 @@ class SQLiteEvidenceRepository:
             expanded_path = Path(raw_path).expanduser().resolve()
             expanded_path.parent.mkdir(parents=True, exist_ok=True)
             raw_path = str(expanded_path)
+        if pre_migration_backup_directory is not None and (
+            not isinstance(pre_migration_backup_directory, (str, Path))
+            or not str(pre_migration_backup_directory).strip()
+        ):
+            raise ValueError("pre_migration_backup_directory must be a non-empty path")
+        self._pre_migration_backup_directory = pre_migration_backup_directory
+        self._last_migration_backup: Path | None = None
         if migration_backup_dir is not None:
             backup_dir_value = fspath(migration_backup_dir)
             if not isinstance(backup_dir_value, str) or not backup_dir_value.strip():
@@ -236,8 +243,20 @@ class SQLiteEvidenceRepository:
             self._ensure_open()
             return int(self._connection.execute("PRAGMA user_version").fetchone()[0])
 
+    def _remember_migration_backup(self, path: Path) -> None:
+        self._last_migration_backup = path
+
+    @property
+    def last_migration_backup(self) -> Path | None:
+        """Path of the exact snapshot created before the latest schema upgrade."""
+        return self._last_migration_backup
+
     def _initialize_schema(self) -> None:
-        apply_schema_migrations(self._connection)
+        apply_schema_migrations(
+            self._connection,
+            backup_directory=self._pre_migration_backup_directory,
+            backup_callback=self._remember_migration_backup,
+        )
 
     def _ensure_open(self) -> None:
         if self._closed:
