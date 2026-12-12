@@ -146,6 +146,47 @@ class MigrationBackupTests(unittest.TestCase):
             with self.assertRaisesRegex(InvalidMigrationBackup, "backup_file_sha256 is invalid"):
                 inspect_pre_migration_backup(backup)
 
+    def test_manifest_rejects_invalid_metadata_fields(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            _, backup = self.create_backup(Path(directory))
+            manifest_path = Path(f"{backup}.manifest.json")
+            original = json.loads(manifest_path.read_text(encoding="utf-8"))
+            invalid_manifests = (
+                dict(original, source_schema_version=True),
+                dict(original, target_schema_version=1),
+                dict(original, source_database="../legacy.sqlite3"),
+                dict(original, created_at="yesterday"),
+                dict(original, sqlite_integrity_check="failed"),
+            )
+            for invalid in invalid_manifests:
+                with self.subTest(field=next(
+                    key for key in invalid if invalid[key] != original.get(key)
+                )):
+                    manifest_path.write_text(json.dumps(invalid), encoding="utf-8")
+                    with self.assertRaises(InvalidMigrationBackup):
+                        inspect_pre_migration_backup(backup)
+
+    def test_manifest_rejects_incomplete_migrations_and_bad_checksums(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            _, backup = self.create_backup(Path(directory))
+            manifest_path = Path(f"{backup}.manifest.json")
+            original = json.loads(manifest_path.read_text(encoding="utf-8"))
+            invalid_pending = (
+                [{"version": 3, "migration_id": "003"}],
+                [
+                    {"version": 2, "migration_id": "002", "checksum": "bad"},
+                    {"version": 3, "migration_id": "003"},
+                ],
+            )
+            for pending in invalid_pending:
+                with self.subTest(pending=pending):
+                    manifest_path.write_text(
+                        json.dumps(dict(original, pending_migrations=pending)),
+                        encoding="utf-8",
+                    )
+                    with self.assertRaises(InvalidMigrationBackup):
+                        inspect_pre_migration_backup(backup)
+
     def test_manifest_rejects_backup_file_name_mismatch(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             _, backup = self.create_backup(Path(directory))
