@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import closing
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -157,7 +158,7 @@ def create_pre_migration_backup(
         os.close(database_fd)
         database_temp = Path(database_name)
 
-        with _read_only_connection(source_path) as read_source:
+        with closing(_read_only_connection(source_path)) as read_source:
             backup_connection = sqlite3.connect(str(database_temp), isolation_level=None)
             try:
                 read_source.backup(backup_connection)
@@ -258,7 +259,7 @@ def inspect_pre_migration_backup(backup_path: str | Path) -> dict[str, Any]:
         raise InvalidMigrationBackup("backup file SHA-256 does not match manifest")
 
     try:
-        with _read_only_connection(path) as connection:
+        with closing(_read_only_connection(path)) as connection:
             _integrity_check(connection)
             version = int(connection.execute("PRAGMA user_version").fetchone()[0])
             digest = _logical_digest(connection)
@@ -295,7 +296,7 @@ def restore_pre_migration_backup(
         )
         os.close(file_descriptor)
         temporary_path = Path(temporary_name)
-        with _read_only_connection(backup) as source:
+        with closing(_read_only_connection(backup)) as source:
             target = sqlite3.connect(str(temporary_path), isolation_level=None)
             try:
                 source.backup(target)
