@@ -242,10 +242,47 @@ def inspect_pre_migration_backup(backup_path: str | Path) -> dict[str, Any]:
     }
     if not isinstance(manifest, dict) or set(manifest) != expected_fields:
         raise InvalidMigrationBackup("backup manifest has an unexpected schema")
-    if manifest["format"] != BACKUP_FORMAT or manifest["format_version"] != BACKUP_FORMAT_VERSION:
+    if (
+        manifest["format"] != BACKUP_FORMAT
+        or type(manifest["format_version"]) is not int
+        or manifest["format_version"] != BACKUP_FORMAT_VERSION
+    ):
         raise InvalidMigrationBackup("backup format or version is unsupported")
-    if manifest["backup_file"] != path.name:
+    if not isinstance(manifest["backup_file"], str) or manifest["backup_file"] != path.name:
         raise InvalidMigrationBackup("backup manifest points to a different file")
+    source_database = manifest["source_database"]
+    if (
+        not isinstance(source_database, str)
+        or not source_database
+        or source_database in {".", ".."}
+        or "/" in source_database
+        or "\\\\" in source_database
+        or "\\x00" in source_database
+    ):
+        raise InvalidMigrationBackup("backup manifest source_database is invalid")
+
+    source_version = manifest["source_schema_version"]
+    target_version = manifest["target_schema_version"]
+    if (
+        type(source_version) is not int
+        or type(target_version) is not int
+        or source_version < 0
+        or target_version <= source_version
+    ):
+        raise InvalidMigrationBackup("backup manifest schema versions are invalid")
+
+    created_at = manifest["created_at"]
+    if not isinstance(created_at, str) or not created_at.endswith("Z"):
+        raise InvalidMigrationBackup("backup manifest created_at is invalid")
+    try:
+        parsed_created_at = datetime.fromisoformat(created_at[:-1] + "+00:00")
+    except ValueError as exc:
+        raise InvalidMigrationBackup("backup manifest created_at is invalid") from exc
+    if parsed_created_at.utcoffset() != timezone.utc.utcoffset(parsed_created_at):
+        raise InvalidMigrationBackup("backup manifest created_at must be UTC")
+    if manifest["sqlite_integrity_check"] != "ok":
+        raise InvalidMigrationBackup("backup manifest SQLite integrity status is invalid")
+
     for field in ("logical_sha256", "backup_file_sha256"):
         value = manifest[field]
         if (
@@ -253,8 +290,37 @@ def inspect_pre_migration_backup(backup_path: str | Path) -> dict[str, Any]:
             or any(character not in "0123456789abcdef" for character in value)
         ):
             raise InvalidMigrationBackup(f"backup manifest {field} is invalid")
-    if not isinstance(manifest["pending_migrations"], list):
+
+    pending = manifest["pending_migrations"]
+    if not isinstance(pending, list):
         raise InvalidMigrationBackup("backup manifest pending_migrations must be a list")
+    previous_version = source_version
+    for migration in pending:
+        if not isinstance(migration, dict) or not {"version", "migration_id"} <= set(migration):
+            raise InvalidMigrationBackup("backup manifest migration entry is invalid")
+        if set(migration) - {"version", "migration_id", "checksum"}:
+            raise InvalidMigrationBackup("backup manifest migration entry has unexpected fields")
+        version = migration["version"]
+        migration_id = migration["migration_id"]
+        if (
+            type(version) is not int
+            or version != previous_version + 1
+            or version > target_version
+            or not isinstance(migration_id, str)
+            or not migration_id.strip()
+            or "\\x00" in migration_id
+        ):
+            raise InvalidMigrationBackup("backup manifest migration entry is invalid")
+        checksum = migration.get("checksum")
+        if checksum is not None and (
+            not isinstance(checksum, str)
+            or len(checksum) != 64
+            or any(character not in "0123456789abcdef" for character in checksum)
+        ):
+            raise InvalidMigrationBackup("backup manifest migration checksum is invalid")
+        previous_version = version
+    if pending and previous_version != target_version:
+        raise InvalidMigrationBackup("backup manifest migration range is incomplete")
     if _file_digest(path) != manifest["backup_file_sha256"]:
         raise InvalidMigrationBackup("backup file SHA-256 does not match manifest")
 
