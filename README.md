@@ -18,11 +18,13 @@ Pierwszy pionowy wycinek obejmuje:
 - trwały adapter SQLite w trybie WAL, z transakcjami i wersjonowanymi migracjami v0→v3;
 - blokady SQL UPDATE/DELETE, checksumy migracji, kontrolę migracji v1/v2→v3 i odtworzenie po ponownym otwarciu;
 - zweryfikowane kopie SQLite oraz odtworzenie do nowej ścieżki bez nadpisywania istniejących plików;
+- kopia pre-migration z manifestem SHA-256, tworzona przez runner przed pierwszą zmianą schematu;
+- operator CLI do odtworzenia dokładnej wersji kopii bez automatycznego uruchamiania migracji;
 - globalny łańcuch hashy SHA-256, powiązanie linków z rekordami bazowymi, canonical JSON audit export i niezależny verifier eksportu;
 - podpisane poświadczenia Ed25519 wiążące twierdzenie, wejście, artefakt i build weryfikatora;
 - fail-closed rejestr zaufanych weryfikatorów oraz ponowna walidacja podpisów przy odczycie ledgeru;
 - jawny automat stanów twierdzenia, niezmienność tożsamości hipotezy, terminalny status REFUTED i transakcyjny compare-and-append dla wielu połączeń;
-- lokalne testy pozytywne, negatywne, awaryjne, migracji i współbieżności — 145 testów, 100% pokrycia instrukcji i gałęzi.
+- testy pozytywne, negatywne, awaryjne, migracji i współbieżności; po dodaniu modułu kopii wymagane jest ponowne uruchomienie lokalnego runnera i potwierdzenie pokrycia.
 
 ## Granice zaufania
 
@@ -40,7 +42,7 @@ python -m pip install -e '.[dev]'
 sh scripts/verify.sh
 ```
 
-Weryfikacja działa lokalnie i nie wymaga zewnętrznej infrastruktury. Gdy pakiet `coverage` jest dostępny, skrypt wymaga 100% pokrycia instrukcji i gałęzi.
+Weryfikacja działa lokalnie i nie wymaga zewnętrznej infrastruktury. Skrypt wymaga 100% pokrycia instrukcji i gałęzi, gdy `coverage` jest zainstalowany. Po dodaniu modułu backupu i nowych testów wynik musi zostać odświeżony — poprzedni pomiar nie jest traktowany jako aktualny.
 
 ## Układ
 
@@ -62,6 +64,16 @@ scripts/           # lokalna weryfikacja
 - [Model zagrożeń](docs/SECURITY_MODEL.md)
 - [Polityka pochodzenia i statusów](docs/VERIFICATION_POLICY.md)
 
+## Odzyskiwanie bazy przed migracją
+
+Każda aktualizacja starszego pliku SQLite najpierw tworzy kopię i manifest `.manifest.json`. Jeżeli kopia nie może zostać zweryfikowana, migracja nie rozpoczyna zmian schematu. Przywracanie wykonuje się do nowej ścieżki:
+
+```sh
+python scripts/recover_database.py --backup /ścieżka/do/kopii.sqlite3 --destination /ścieżka/do/odzyskanej.sqlite3
+```
+
+Operator otrzymuje wynik JSON z wersją schematu i `integrity_check`. Odtworzona baza zachowuje pierwotną wersję — skrypt nie uruchamia migracji.
+
 ## Status
 
-Wersja robocza fundamentu: `0.1.0`. SQLite zapewnia lokalną trwałość, wersjonowane migracje i zweryfikowany backup/restore; zdarzenia są łączone SHA-256 i eksportowane do niezależnego audytu. Rejestr weryfikatorów używa podpisów Ed25519. To nadal nie jest rozproszony ledger ani produkcyjna infrastruktura kluczy; SQLite compare-and-append serializuje przejścia między niezależnymi połączeniami; adapter pamięciowy pozostaje ograniczony do jednego procesu: brakuje zewnętrznego zakotwiczenia korzenia, rotacji/unieważniania kluczy, zaufanego czasu atestacji oraz rotacji i awaryjnego odzyskiwania kluczy.
+Wersja robocza fundamentu: `0.1.0`. SQLite zapewnia lokalną trwałość, wersjonowane migracje i zweryfikowany backup/restore; zdarzenia są łączone SHA-256 i eksportowane do niezależnego audytu. Rejestr weryfikatorów używa podpisów Ed25519. To nadal nie jest rozproszony ledger ani produkcyjna infrastruktura kluczy. SQLite compare-and-append serializuje przejścia między niezależnymi połączeniami; adapter pamięciowy pozostaje ograniczony do jednego procesu. Brakuje zewnętrznego zakotwiczenia korzenia, rotacji i unieważniania kluczy, zaufanego czasu atestacji oraz pełnej obsługi odzyskiwania kluczy.
