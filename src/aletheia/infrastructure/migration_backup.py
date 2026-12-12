@@ -256,8 +256,8 @@ def inspect_pre_migration_backup(backup_path: str | Path) -> dict[str, Any]:
         or not source_database
         or source_database in {".", ".."}
         or "/" in source_database
-        or "\\\\" in source_database
-        or "\\x00" in source_database
+        or "\\" in source_database
+        or "\x00" in source_database
     ):
         raise InvalidMigrationBackup("backup manifest source_database is invalid")
 
@@ -308,7 +308,7 @@ def inspect_pre_migration_backup(backup_path: str | Path) -> dict[str, Any]:
             or version > target_version
             or not isinstance(migration_id, str)
             or not migration_id.strip()
-            or "\\x00" in migration_id
+            or "\x00" in migration_id
         ):
             raise InvalidMigrationBackup("backup manifest migration entry is invalid")
         checksum = migration.get("checksum")
