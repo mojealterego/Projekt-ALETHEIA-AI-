@@ -202,7 +202,11 @@ class SQLiteEvidenceRepository:
             return None
         current_version = int(self._connection.execute("PRAGMA user_version").fetchone()[0])
         latest_version = MIGRATIONS[-1].version
-        if current_version < 0 or current_version >= latest_version:
+        if current_version < 0 or current_version > latest_version:
+            raise SchemaVersionError(
+                f"database schema version {current_version} is outside supported range 0..{latest_version}"
+            )
+        if current_version == latest_version:
             return None
         object_count = int(
             self._connection.execute(
