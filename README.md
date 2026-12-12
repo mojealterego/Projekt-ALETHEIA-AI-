@@ -42,7 +42,7 @@ python -m pip install -e '.[dev]'
 sh scripts/verify.sh
 ```
 
-Weryfikacja działa lokalnie i nie wymaga zewnętrznej infrastruktury. Skrypt wymaga 100% pokrycia instrukcji i gałęzi, gdy `coverage` jest zainstalowany. Po dodaniu modułu backupu i nowych testów wynik musi zostać odświeżony — poprzedni pomiar nie jest traktowany jako aktualny.
+Weryfikacja działa lokalnie i nie wymaga zewnętrznej infrastruktury. Skrypt zawsze uruchamia pomiar branch coverage i wymaga 100% pokrycia instrukcji oraz gałęzi; brak pakietu `coverage` jest błędem konfiguracji i nie może dać pozornego sukcesu. Po dodaniu modułu backupu i nowych testów wynik musi zostać odświeżony — poprzedni pomiar nie jest traktowany jako aktualny.
 
 ## Układ
 
