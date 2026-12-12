@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
-import hashlib
 import json
 import os
 from os import fspath
@@ -10,7 +8,6 @@ import sqlite3
 import tempfile
 from threading import RLock
 from typing import Any
-from uuid import uuid4
 
 from aletheia.application.ports import (
     AppendDisposition,
@@ -20,8 +17,13 @@ from aletheia.application.ports import (
 )
 from aletheia.domain.evidence import ClaimKind, EvidenceRecord, VerificationStatus
 from aletheia.domain.event import EvidenceEvent, GENESIS_EVENT_HASH
+from aletheia.infrastructure.migration_backup import (
+    InvalidMigrationBackup,
+    MigrationBackupError,
+    inspect_pre_migration_backup,
+    restore_pre_migration_backup,
+)
 from aletheia.infrastructure.migrations import (
-    MIGRATIONS,
     MigrationIntegrityError,
     SchemaVersionError,
     _validate_legacy_v1_schema,
@@ -30,10 +32,6 @@ from aletheia.infrastructure.migrations import (
 )
 
 
-
-
-class MigrationBackupError(RuntimeError):
-    """Raised when a pre-migration SQLite snapshot cannot be created or verified."""
 
 
 def _sqlite_dump_hash(connection: sqlite3.Connection) -> str:
@@ -182,18 +180,12 @@ class SQLiteEvidenceRepository:
             expanded_path = Path(raw_path).expanduser().resolve()
             expanded_path.parent.mkdir(parents=True, exist_ok=True)
             raw_path = str(expanded_path)
-        if pre_migration_backup_directory is not None and (
-            not isinstance(pre_migration_backup_directory, (str, Path))
-            or not str(pre_migration_backup_directory).strip()
-        ):
-            raise ValueError("pre_migration_backup_directory must be a non-empty path")
-        self._pre_migration_backup_directory = pre_migration_backup_directory
-        self._last_migration_backup: Path | None = None
+
         if migration_backup_dir is not None:
             backup_dir_value = fspath(migration_backup_dir)
             if not isinstance(backup_dir_value, str) or not backup_dir_value.strip():
                 raise ValueError("migration_backup_dir must be a non-empty filesystem path")
-            self._migration_backup_dir = Path(backup_dir_value).expanduser().resolve()
+            self._migration_backup_dir: Path | None = Path(backup_dir_value).expanduser().resolve()
         elif raw_path != ":memory:":
             self._migration_backup_dir = Path(raw_path).parent / ".aletheia-backups"
         else:
@@ -213,66 +205,33 @@ class SQLiteEvidenceRepository:
         try:
             self._connection.execute("PRAGMA foreign_keys = ON")
             self._connection.execute("PRAGMA busy_timeout = 5000")
-            if self._database_path is not None:
-                self._pre_migration_backup_path = self._create_pre_migration_backup()
-                self._connection.execute("PRAGMA journal_mode = WAL")
+            # The migration runner captures its pre-migration snapshot before it
+            # mutates schema or journal mode. WAL is enabled only afterwards.
             self._initialize_schema()
+            if self._database_path is not None:
+                self._connection.execute("PRAGMA journal_mode = WAL")
         except Exception:
             self._connection.close()
             self._closed = True
             raise
 
-    def _create_pre_migration_backup(self) -> Path | None:
-        if self._database_path is None or self._migration_backup_dir is None:
-            return None
-        current_version = int(self._connection.execute("PRAGMA user_version").fetchone()[0])
-        latest_version = MIGRATIONS[-1].version
-        if current_version < 0 or current_version > latest_version:
-            raise SchemaVersionError(
-                f"database schema version {current_version} is outside supported range 0..{latest_version}"
-            )
-        if current_version == latest_version:
-            return None
-        object_count = int(
-            self._connection.execute(
-                "SELECT COUNT(*) FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' "
-                "AND type IN ('table', 'view', 'trigger', 'index')"
-            ).fetchone()[0]
-        )
-        if object_count == 0:
-            return None
-
-        timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
-        filename = (
-            f"{self._database_path.name}.pre-migration-v{current_version}-to-v{latest_version}-"
-            f"{timestamp}-{uuid4().hex[:12]}.sqlite3"
-        )
-        destination = self._migration_backup_dir / filename
-        return _verified_sqlite_snapshot(self._connection, destination, current_version)
+    def _remember_migration_backup(self, path: Path) -> None:
+        self._pre_migration_backup_path = path
 
     @property
     def pre_migration_backup_path(self) -> Path | None:
-        """Verified snapshot created immediately before the most recent schema upgrade."""
+        """Verified snapshot created before the schema upgrade, if an upgrade occurred."""
         return self._pre_migration_backup_path
 
     @property
-    def schema_version(self) -> int:
-        with self._lock:
-            self._ensure_open()
-            return int(self._connection.execute("PRAGMA user_version").fetchone()[0])
-
-    def _remember_migration_backup(self, path: Path) -> None:
-        self._last_migration_backup = path
-
-    @property
     def last_migration_backup(self) -> Path | None:
-        """Path of the exact snapshot created before the latest schema upgrade."""
-        return self._last_migration_backup
+        """Compatibility alias for the most recent pre-migration snapshot."""
+        return self._pre_migration_backup_path
 
     def _initialize_schema(self) -> None:
         apply_schema_migrations(
             self._connection,
-            backup_directory=self._pre_migration_backup_directory,
+            backup_directory=self._migration_backup_dir,
             backup_callback=self._remember_migration_backup,
         )
 
@@ -551,7 +510,7 @@ class SQLiteEvidenceRepository:
     def restore_snapshot_from_backup(
         cls, backup_path: str | Path, destination_path: str | Path
     ) -> Path:
-        """Restore the exact backed-up schema version to a new path without migrating it."""
+        """Restore an exact pre-migration snapshot, validating its manifest when present."""
         raw_source = fspath(backup_path)
         raw_destination = fspath(destination_path)
         if not isinstance(raw_source, str) or not raw_source.strip():
@@ -562,11 +521,20 @@ class SQLiteEvidenceRepository:
         destination = Path(raw_destination).expanduser().resolve()
         if source_path == destination:
             raise ValueError("restore destination must differ from backup source")
-        if not source_path.is_file():
-            raise FileNotFoundError(f"backup file does not exist: {source_path}")
         if destination.exists():
             raise FileExistsError(f"restore destination already exists: {destination}")
 
+        manifest_path = Path(f"{source_path}.manifest.json")
+        if manifest_path.is_file():
+            try:
+                return restore_pre_migration_backup(source_path, destination)
+            except InvalidMigrationBackup:
+                raise
+            except (OSError, sqlite3.Error) as exc:
+                raise InvalidMigrationBackup("pre-migration snapshot restore failed") from exc
+
+        if not source_path.is_file():
+            raise FileNotFoundError(f"backup file does not exist: {source_path}")
         source_connection = sqlite3.connect(str(source_path), timeout=5.0)
         source_connection.row_factory = sqlite3.Row
         try:
