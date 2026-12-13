@@ -150,7 +150,7 @@ class MigrationTests(unittest.TestCase):
             connection = sqlite3.connect(database)
             connection.execute("PRAGMA user_version = 3")
             connection.close()
-            with self.assertRaisesRegex(MigrationIntegrityError, "history is missing"):
+            with self.assertRaisesRegex(MigrationIntegrityError, "schema_migrations table is missing"):
                 SQLiteEvidenceRepository(database)
 
     def test_legacy_schema_without_table_is_rejected(self) -> None:
@@ -324,6 +324,10 @@ class MigrationTests(unittest.TestCase):
                 )
                 connection.execute("DROP TRIGGER evidence_events_no_delete")
                 connection.execute("DELETE FROM evidence_events WHERE sequence = 1")
+                connection.execute(
+                    "CREATE TRIGGER evidence_events_no_delete BEFORE DELETE ON evidence_events "
+                    "BEGIN SELECT RAISE(ABORT, 'evidence ledger is append-only'); END"
+                )
                 connection.commit()
             finally:
                 connection.close()
