@@ -42,7 +42,9 @@ python -m pip install -e '.[dev]'
 sh scripts/verify.sh
 ```
 
-Weryfikacja działa lokalnie i nie wymaga zewnętrznej infrastruktury. Skrypt zawsze uruchamia pomiar branch coverage i wymaga 100% pokrycia instrukcji oraz gałęzi; brak pakietu `coverage` jest błędem konfiguracji i nie może dać pozornego sukcesu. Po dodaniu modułu backupu i nowych testów wynik musi zostać odświeżony — poprzedni pomiar nie jest traktowany jako aktualny.
+Weryfikacja działa lokalnie i nie wymaga zewnętrznej infrastruktury. Skrypt zawsze uruchamia pomiar branch coverage i wymaga 100% pokrycia instrukcji oraz gałęzi; brak pakietu `coverage` jest błędem konfiguracji i nie może dać pozornego sukcesu.
+
+Ostatnia weryfikacja (2026-12-13): `sh scripts/verify.sh` na odtworzonym snapshotcie `main` `674a71a5f59e7517dbf5167b415e38ef9e270427` — **210/210 testów, 100% pokrycia instrukcji i 100% gałęzi** (1 526 instrukcji, 580 gałęzi). Test `test_operator_recovery_cli_restores_exact_legacy_version` dodatkowo potwierdza odtworzenie CLI, wersję schematu v1, zgodność rekordu i `integrity_check=ok`. Środowisko nie mogło wykonać `git clone` z powodu DNS, więc weryfikacja była przeprowadzona na lokalnie odtworzonym snapshotcie plików pobranych z `main`; nie jest to potwierdzenie GitHub Actions.
 
 ## Układ
 
