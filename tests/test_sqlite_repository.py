@@ -270,13 +270,17 @@ class SQLiteEvidenceRepositoryTests(unittest.TestCase):
             with SQLiteEvidenceRepository(backup) as repository:
                 repository.append(self.make_record("expected"), "expected")
 
-            def write_wrong_backup(repository, target):
+            def write_wrong_snapshot(source, target):
                 with SQLiteEvidenceRepository(target) as wrong_repository:
                     wrong_repository.append(self.make_record("different"), "different")
                 return Path(target)
 
-            with patch.object(SQLiteEvidenceRepository, "backup_to", new=write_wrong_backup):
-                with self.assertRaisesRegex(CorruptLedgerError, "does not match"):
+            with patch.object(
+                SQLiteEvidenceRepository,
+                "restore_snapshot_from_backup",
+                new=staticmethod(write_wrong_snapshot),
+            ):
+                with self.assertRaisesRegex(CorruptLedgerError, "do not match the source backup"):
                     SQLiteEvidenceRepository.restore_from_backup(backup, destination)
             self.assertFalse(destination.exists())
 
