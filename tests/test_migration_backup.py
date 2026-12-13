@@ -91,6 +91,29 @@ class MigrationBackupTests(unittest.TestCase):
         finally:
             connection.close()
 
+    def test_default_backup_directory_is_adjacent_to_source_database(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source_path = root / "legacy.sqlite3"
+            self.create_legacy_database(source_path)
+            connection = sqlite3.connect(source_path, isolation_level=None)
+            try:
+                connection.execute("BEGIN IMMEDIATE")
+                backup = create_pre_migration_backup(
+                    connection,
+                    target_schema_version=3,
+                    pending_migrations=(
+                        {"version": 2, "migration_id": "002"},
+                        {"version": 3, "migration_id": "003"},
+                    ),
+                )
+                connection.execute("ROLLBACK")
+            finally:
+                connection.close()
+            self.assertIsNotNone(backup)
+            self.assertEqual(backup.parent, root / ".aletheia-backups")
+            self.assertEqual(inspect_pre_migration_backup(backup)["source_schema_version"], 1)
+
     def test_backup_manifest_records_source_target_and_pending_migrations(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             _, backup = self.create_backup(Path(directory))
