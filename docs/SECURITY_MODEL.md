@@ -41,6 +41,19 @@ Pamięciowy adapter jest bezpieczny współbieżnie w obrębie jednego procesu, 
 
 Podpis Ed25519 potwierdza, że posiadacz zarejestrowanego klucza podpisał określony wynik; sam w sobie nie dowodzi poprawności matematycznej artefaktu. Rejestr nadal wymaga zaufanego procesu provisioning/rotacji kluczy. Deklarowane rozłączne zależności checkerów nie stanowią dowodu rzeczywistej niezależności. Nie należy traktować obecnego magazynu jako odpornego na administratora hosta ani używać go jako jedynego repozytorium produkcyjnych dowodów.
 
+## Zewnętrzne korzenie i cykl życia kluczy (1.10c)
+
+`RootCheckpoint` jest podpisywany Ed25519 i wiąże sekwencję ledgeru, ledger root/head hash, poprzedni anchor, `key_id` oraz czas wystawienia. Rejestr zaufania `AnchorKeyring` zawiera wyłącznie surowe klucze publiczne. Prywatne klucze nie są serializowane, nie są przechowywane w SQLite i nie mogą znaleźć się w repozytorium. Kod wywołujący podpisanie musi dostarczyć klucz prywatny z zewnętrznego magazynu sekretów; obecny interfejs nie implementuje jeszcze HSM/KMS ani polityki dostępu do podpisywania.
+
+Polityka cyklu klucza:
+- ACTIVE może podpisywać nowe checkpointy;
+- RETIRED nie podpisuje nowych checkpointów, ale weryfikuje historyczne podpisy wystawione nie później niż `retired_at`;
+- REVOKED jest odrzucany bez względu na czas wystawienia — to świadomy, rygorystyczny tryb unieważnienia, który może sprawić, że wcześniej prawidłowy łańcuch przestanie przechodzić lokalną weryfikację. Operacyjnie wymaga to ponownego zakotwiczenia historii nowym zaufanym korzeniem lub jawnej procedury incident recovery.
+
+Lokalny `SQLiteAnchorRepository` używa osobnego pliku bazy, WAL, transakcyjnego append, unikalnego hash checkpointu, blokad UPDATE/DELETE i weryfikacji podpisów oraz ciągłości całego łańcucha po ponownym otwarciu. Dokładny retry tego samego checkpointu jest idempotentny; inna treść dla tej samej sekwencji, luka sekwencji, regresja ledgeru albo zmiana poprzedniego root hash są odrzucane.
+
+**Granica zaufania:** lokalny SQLite nie jest niezależnym świadkiem. Administrator hosta może przywrócić starszy, sam w sobie poprawnie podpisany snapshot, usuwając wiedzę o nowszych checkpointach. Brakuje jeszcze zewnętrznego dostawcy transparency log, witnessów/gossip, proof of inclusion i consistency, zaufanego czasu oraz rotacji kluczy obsługiwanej przez HSM/KMS. Dopóki te elementy nie powstaną, lokalny checkpoint wykrywa zmianę względem znanego root, ale nie dowodzi, że jest to najnowszy root widziany przez niezależne strony.
+
 ## Cykl życia i współbieżność
 
 `ClaimLifecycle` wymusza graf przejść, stabilny claim hash, idempotencję i terminalność REFUTED. SQLite wykonuje compare-and-append pod `BEGIN IMMEDIATE`, więc dwa niezależne połączenia do wspólnego pliku bazy nie zatwierdzą dwóch przejść z tego samego oczekiwanego event hash. Obecne testy używają dwóch niezależnych połączeń w dwóch wątkach; testy z osobnymi procesami systemowymi i długotrwały test przeciążenia SQLite pozostają otwarte. Adapter pamięciowy nie zapewnia synchronizacji pomiędzy procesami.
