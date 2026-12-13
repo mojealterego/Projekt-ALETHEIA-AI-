@@ -14,14 +14,24 @@ from aletheia.infrastructure.sqlite import (
     SQLiteEvidenceRepository,
     SchemaVersionError,
 )
+from aletheia.infrastructure.sqlite_transparency import (
+    AnchorRegistryIntegrityError,
+    AnchorRepositoryClosed,
+    AnchorSchemaVersionError,
+    SQLiteAnchorRepository,
+)
 
 __all__ = [
+    "AnchorRegistryIntegrityError",
+    "AnchorRepositoryClosed",
+    "AnchorSchemaVersionError",
     "CorruptLedgerError",
     "InMemoryEvidenceRepository",
     "InvalidMigrationBackup",
     "MigrationBackupError",
     "MigrationIntegrityError",
     "RepositoryClosed",
+    "SQLiteAnchorRepository",
     "SQLiteEvidenceRepository",
     "SchemaVersionError",
     "inspect_pre_migration_backup",
