@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from pathlib import Path
+import json
 import sqlite3
 import subprocess
 import sys
@@ -622,10 +623,24 @@ class MigrationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source = root / "legacy.sqlite3"
-            self.create_legacy_v1(source, record=self.make_record())
+            record = self.make_record()
+            self.create_legacy_v1(source, record=record)
             with SQLiteEvidenceRepository(source) as upgraded:
+                self.assertEqual(upgraded.schema_version, 3)
+                self.assertEqual(upgraded.list_records(), (record,))
                 backup = upgraded.pre_migration_backup_path
                 self.assertIsNotNone(backup)
+
+            manifest = json.loads(
+                Path(f"{backup}.manifest.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(manifest["source_schema_version"], 1)
+            self.assertEqual(manifest["target_schema_version"], 3)
+            self.assertEqual(
+                [item["version"] for item in manifest["pending_migrations"]],
+                [2, 3],
+            )
+
             destination = root / "operator-restored.sqlite3"
             project_root = Path(__file__).resolve().parents[1]
             completed = subprocess.run(
@@ -642,14 +657,34 @@ class MigrationTests(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(completed.returncode, 0, completed.stderr)
-            import json
             result = json.loads(completed.stdout)
             self.assertEqual(result["status"], "restored")
+            self.assertEqual(result["destination"], str(destination))
             self.assertEqual(result["schema_version"], 1)
+            self.assertEqual(result["integrity_check"], "ok")
             self.assertFalse(result["migration_applied"])
+
             connection = sqlite3.connect(destination)
             try:
                 self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 1)
+                self.assertEqual(connection.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+                self.assertEqual(
+                    connection.execute(
+                        "SELECT idempotency_key, record_hash, canonical_json "
+                        "FROM evidence_events"
+                    ).fetchone(),
+                    ("legacy-key", record.content_hash, record.canonical_json()),
+                )
+                self.assertIsNone(
+                    connection.execute(
+                        "SELECT 1 FROM sqlite_schema WHERE name='schema_migrations'"
+                    ).fetchone()
+                )
+                self.assertIsNone(
+                    connection.execute(
+                        "SELECT 1 FROM sqlite_schema WHERE name='evidence_event_chain'"
+                    ).fetchone()
+                )
             finally:
                 connection.close()
 
