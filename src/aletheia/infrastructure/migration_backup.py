@@ -278,8 +278,6 @@ def inspect_pre_migration_backup(backup_path: str | Path) -> dict[str, Any]:
         parsed_created_at = datetime.fromisoformat(created_at[:-1] + "+00:00")
     except ValueError as exc:
         raise InvalidMigrationBackup("backup manifest created_at is invalid") from exc
-    if parsed_created_at.utcoffset() != timezone.utc.utcoffset(parsed_created_at):
-        raise InvalidMigrationBackup("backup manifest created_at must be UTC")
     if manifest["sqlite_integrity_check"] != "ok":
         raise InvalidMigrationBackup("backup manifest SQLite integrity status is invalid")
 
