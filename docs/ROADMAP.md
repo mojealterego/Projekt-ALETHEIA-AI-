@@ -17,7 +17,7 @@ Zasada wykonania: punkt po punkcie, bez przeskakiwania warunków akceptacji. Zak
 - [x] 1.4 Port repozytorium oddzielający domenę od infrastruktury.
 - [x] 1.5 Pamięciowy magazyn append-only z blokadą współbieżności.
 - [x] 1.6 Idempotencja i konflikt przy ponownym użyciu klucza.
-- [ ] 1.7 Ponownie uruchomić cały pakiet po dodaniu `migration_backup.py`; wcześniejszy pomiar 145 testów / 100% pokrycia jest historyczny i nie potwierdza obecnego zestawu.
+- [x] 1.7 Pełny lokalny runner po dodaniu `migration_backup.py`: 210/210 testów, 100% pokrycia instrukcji i gałęzi (1 526 instrukcji, 580 gałęzi) na odtworzonym snapshotcie `main` `674a71a5f59e7517dbf5167b415e38ef9e270427`.
 - [x] 1.8a Rejestr zaufanych weryfikatorów z przypiętymi kluczami publicznymi Ed25519.
 - [x] 1.8b Podpisane atestacje obejmujące claim/input/artifact hash, wersję, build i wynik.
 - [x] 1.8c Fail-closed autoryzacja statusów FORMALLY_CHECKED / INDEPENDENTLY_CHECKED / REFUTED.
@@ -30,13 +30,13 @@ Zasada wykonania: punkt po punkcie, bez przeskakiwania warunków akceptacji. Zak
 - [x] 1.9e Runner migracji wersjonowanych z SHA-256 checksumami i niezmienną historią.
 - [x] 1.9f Migracja świeżej bazy v0→v3 oraz kontrolowane przyjęcie legacy v1/v2→v3.
 - [x] 1.9g Walidacja schematu legacy, blokady historii, rollback błędnej migracji i testy uszkodzonej historii.
-- [ ] 1.9h Procedura migracji do przyszłych schematów, backup pre-migration i udokumentowany operator recovery.
+- [x] 1.9h Procedura migracji do przyszłych schematów, backup pre-migration i udokumentowany operator recovery.
   - [x] Implementacja kopii pre-migration w `BEGIN IMMEDIATE` z manifestem SHA-256.
   - [x] Przerwanie migracji w razie błędu tworzenia lub weryfikacji kopii.
   - [x] Restore kopii do nowej ścieżki z zachowaniem dokładnej wersji schematu.
   - [x] Ścisła walidacja manifestu: bezpieczna nazwa źródła, wersje schematu, UTC timestamp, niepusta i ciągła lista migracji oraz checksumy.
   - [x] CLI `scripts/recover_database.py` oraz testy manifestu, uszkodzenia pliku i odtworzenia.
-  - [ ] Uruchomić pełny lokalny runner po scaleniu implementacji i testów; potwierdzić coverage i test recovery end-to-end.
+  - [x] Pełny runner: 210/210 testów, 100% pokrycia instrukcji i gałęzi; osobny test CLI recovery potwierdza dokładną wersję schematu v1, rekordy, integralność SQLite i brak migracji przy odtwarzaniu.
 - [x] 1.10a Podpisy Ed25519 poszczególnych atestacji weryfikatorów.
 - [x] 1.10b1 Łańcuch zdarzeń SHA-256 z domenowo separowanym payloadem i genesis anchor.
 - [x] 1.10b2 Atomowy append rekordu i linku łańcucha w jednej transakcji SQLite.
@@ -44,6 +44,12 @@ Zasada wykonania: punkt po punkcie, bez przeskakiwania warunków akceptacji. Zak
 - [x] 1.10b4 Kanoniczny eksport audit JSON i niezależna weryfikacja poza bazą.
 - [x] 1.10b5 Testy modyfikacji hashy, usunięcia wpisu, braku linku, replay i spójności adapterów.
 - [ ] 1.10c Zewnętrzny root anchoring/transparency log, replay registry i rotacja kluczy.
+  - [ ] Kontrakt root checkpointu: sequence, root hash, previous root, source ledger head, timestamp, key id i podpis.
+  - [ ] Port transparency anchor z lokalnym adapterem offline-first i idempotentnym publikowaniem.
+  - [ ] Replay registry: wykrywanie duplikatów, cofnięcia sekwencji, rozjazdów i konfliktów rootów.
+  - [ ] Rotacja kluczy: aktywne, zapasowe, wycofane i unieważnione klucze; weryfikacja historycznych podpisów.
+  - [ ] Testy pozytywne, negatywne, awarii dostawcy, offline i współbieżności.
+
 - [x] 1.11a Dozwolone statusy początkowe OPEN / BLOCKED / CONDITIONAL.
 - [x] 1.11b Jawny graf przejść statusów, bez dowolnych skoków i regresji.
 - [x] 1.11c Niezmienna tożsamość twierdzenia przez claim_hash.
