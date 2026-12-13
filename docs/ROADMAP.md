@@ -44,11 +44,15 @@ Zasada wykonania: punkt po punkcie, bez przeskakiwania warunków akceptacji. Zak
 - [x] 1.10b4 Kanoniczny eksport audit JSON i niezależna weryfikacja poza bazą.
 - [x] 1.10b5 Testy modyfikacji hashy, usunięcia wpisu, braku linku, replay i spójności adapterów.
 - [ ] 1.10c Zewnętrzny root anchoring/transparency log, replay registry i rotacja kluczy.
-  - [ ] Kontrakt root checkpointu: sequence, root hash, previous root, source ledger head, timestamp, key id i podpis.
-  - [ ] Port transparency anchor z lokalnym adapterem offline-first i idempotentnym publikowaniem.
-  - [ ] Replay registry: wykrywanie duplikatów, cofnięcia sekwencji, rozjazdów i konfliktów rootów.
-  - [ ] Rotacja kluczy: aktywne, zapasowe, wycofane i unieważnione klucze; weryfikacja historycznych podpisów.
-  - [ ] Testy pozytywne, negatywne, awarii dostawcy, offline i współbieżności.
+  - [x] Kanoniczny root checkpoint: pozycja ledgeru, root/head hash, poprzedni anchor, key id, UTC timestamp i podpis Ed25519; hash checkpointu ma domenową separację.
+  - [x] Port aplikacyjny `AnchorRepository`, usługa `TransparencyAnchoringService` i deterministyczny adapter offline/in-memory.
+  - [x] Trwały adapter SQLite: WAL, transakcyjny append, append-only guards, unikalny checkpoint hash, walidacja całego łańcucha po reopen.
+  - [x] Anti-replay: dokładny retry jest idempotentny; konflikt sekwencji, luka, poprzedni-root mismatch i regresja ledgeru są odrzucane.
+  - [x] Podstawowy lifecycle kluczy ACTIVE/RETIRED/REVOKED; historyczne podpisy RETIRED są weryfikowane tylko do czasu wycofania, REVOKED działa fail-closed.
+  - [x] Testy checkpointów i SQLite: 42 testy jednostkowe/negatywne/offline/współbieżności; w pełnym lokalnym snapshotcie 252/252 testy oraz 100% instrukcji i gałęzi (2 029 instrukcji, 768 gałęzi).
+  - [ ] Zewnętrzny adapter dostawcy HTTP/transparency log: publikacja, receipt verification, bounded retry, timeout, offline outbox i idempotency key.
+  - [ ] Niezależni witnesses/gossip, proof of inclusion/consistency oraz wykrywanie rollbacku lokalnego root przez zewnętrzny punkt odniesienia.
+  - [ ] Standby/backup signing keys, procedura incident recovery, trusted timestamp i integracja HSM/KMS; testy rotacji/revokacji z zewnętrznym witness.
 
 - [x] 1.11a Dozwolone statusy początkowe OPEN / BLOCKED / CONDITIONAL.
 - [x] 1.11b Jawny graf przejść statusów, bez dowolnych skoków i regresji.
