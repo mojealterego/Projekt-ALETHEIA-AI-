@@ -85,6 +85,22 @@ Szczegóły kontraktu i ograniczenia zaufania opisuje [polityka pochodzenia i st
 
 Łańcuch hashy wykrywa modyfikacje przy znanym korzeniu i porównaniu z eksportem. Nie zapobiega przepisaniu przez uprzywilejowanego administratora całej historii i korzenia; zewnętrzne zakotwiczenie korzenia pozostaje otwarte.
 
+## Root Transparency Anchoring — lokalny rdzeń 1.10c
+
+Korzeń łańcucha zdarzeń Evidence Ledger może zostać zamknięty w podpisanym obiekcie `RootCheckpoint`. Kanoniczny payload wiąże:
+- `anchor_sequence` — monotoniczny numer checkpointu;
+- `ledger_sequence`, `ledger_root_hash` i `ledger_head_hash` — pozycję i korzeń konkretnego stanu ledgeru;
+- `previous_anchor_hash` — hash poprzedniego checkpointu lub genesis;
+- `key_id`, `issued_at`, `signature_algorithm=Ed25519` i podpis.
+
+Hash checkpointu jest SHA-256 z domenowo separowanego prefiksu `ALETHEIA_TRANSPARENCY_CHECKPOINT_HASH_V1\0` oraz kanonicznego payloadu wraz z podpisem. Podpis Ed25519 obejmuje kanoniczny payload bez pola podpisu. Łańcuch ma osobny genesis anchor, wymaga ciągłych sekwencji, zgodności linku poprzedniego hash i ściśle rosnących znaczników czasu.
+
+Warstwa aplikacyjna `TransparencyAnchoringService` korzysta z portu `AnchorRepository`. `InMemoryAnchorRepository` jest deterministycznym adapterem offline do symulacji i testów. `SQLiteAnchorRepository` przechowuje checkpointy w osobnej bazie, z WAL, transakcją `BEGIN IMMEDIATE`, unikalnym hashem, blokadami UPDATE/DELETE, idempotentnym replay dokładnie tego samego checkpointu i odmową konfliktu sekwencji, cofnięcia ledgeru oraz naruszenia łańcucha. Każde otwarcie ponownie sprawdza strukturę, podpisy i cały łańcuch.
+
+`AnchorKeyring` przechowuje wyłącznie publiczne klucze Ed25519. Prywatny klucz jest dostarczany do operacji wystawienia checkpointu i nie trafia do repozytorium ani modelu domenowego. Rotacja przenosi poprzedni klucz do stanu RETIRED; podpisy historyczne są akceptowane tylko dla checkpointów wystawionych nie później niż czas wycofania klucza. REVOKED oznacza fail-closed dla wszystkich checkpointów podpisanych tym kluczem.
+
+To jest lokalny, samoweryfikujący się rejestr — **nie jest jeszcze zewnętrznym transparency logiem**. Nie ma obecnie implementacji dostawcy HTTP, niezależnych witnessów, proof of inclusion/consistency ani zaufanego timestamp authority. Administrator hosta może przywrócić starszy, poprawnie podpisany snapshot rejestru; lokalna baza sama nie chroni przed rollbackiem na poziomie całego hosta. Zewnętrzny root anchoring, niezależne porównywanie korzeni oraz procedura awaryjnej rotacji/revokacji pozostają warunkami dokończenia 1.10c.
+
 ## Wybory technologiczne
 
 Rdzeń domenowy ma być mały i możliwy do przeniesienia do Rust po ustabilizowaniu kontraktów. Python pozostaje warstwą adapterów i badań. Lean oraz Rocq/Coq są kandydatami na backendy formalne; żaden backend nie jest uznawany za wiarygodny wyłącznie z powodu integracji. Każdy adapter przejdzie testy kontraktowe i walidację artefaktów.
