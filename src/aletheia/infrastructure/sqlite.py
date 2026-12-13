@@ -230,6 +230,16 @@ class SQLiteEvidenceRepository:
         """Compatibility alias for the most recent pre-migration snapshot."""
         return self._pre_migration_backup_path
 
+    @property
+    def schema_version(self) -> int:
+        """Return the persisted SQLite schema version for this open repository."""
+        with self._lock:
+            self._ensure_open()
+            row = self._connection.execute("PRAGMA user_version").fetchone()
+            if row is None:
+                raise MigrationIntegrityError("SQLite did not return a schema version")
+            return int(row[0])
+
     def _initialize_schema(self) -> None:
         apply_schema_migrations(
             self._connection,
@@ -566,11 +576,40 @@ class SQLiteEvidenceRepository:
     def restore_from_backup(
         cls, backup_path: str | Path, destination_path: str | Path
     ) -> Path:
-        """Restore a backup and upgrade the restored database to the current schema."""
-        restored_path = cls.restore_snapshot_from_backup(backup_path, destination_path)
+        """Restore, migrate, and verify that no evidence records were lost or changed."""
+        raw_source = fspath(backup_path)
+        if not isinstance(raw_source, str) or not raw_source.strip():
+            raise ValueError("backup_path must be a non-empty filesystem path")
+        source_path = Path(raw_source).expanduser().resolve()
+        if not source_path.is_file():
+            raise FileNotFoundError(f"backup file does not exist: {source_path}")
+
+        source_uri = f"{source_path.as_uri()}?mode=ro"
+        source_connection = sqlite3.connect(source_uri, uri=True, timeout=5.0)
+        source_connection.row_factory = sqlite3.Row
+        try:
+            source_version = _validate_snapshot_database(source_connection)
+            if source_version == 0:
+                expected_records: tuple[EvidenceRecord, ...] = ()
+            else:
+                rows = source_connection.execute(
+                    "SELECT canonical_json, record_hash FROM evidence_events ORDER BY sequence ASC"
+                ).fetchall()
+                expected_records = tuple(
+                    cls._decode_record(row["canonical_json"], row["record_hash"])
+                    for row in rows
+                )
+        finally:
+            source_connection.close()
+
+        restored_path = cls.restore_snapshot_from_backup(source_path, destination_path)
         try:
             with cls(restored_path) as restored_repository:
-                restored_repository.list_records()
+                restored_records = restored_repository.list_records()
+                if restored_records != expected_records:
+                    raise CorruptLedgerError(
+                        "restored evidence records do not match the source backup"
+                    )
             return restored_path
         except Exception:
             restored_path.unlink(missing_ok=True)
