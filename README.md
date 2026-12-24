@@ -42,7 +42,9 @@ Wymagany jest Python 3.11 lub nowszy. Zależność kryptograficzna Ed25519 i nar
 
 Weryfikacja działa lokalnie i nie wymaga zewnętrznej infrastruktury. Skrypt zawsze uruchamia pomiar branch coverage i wymaga 100% pokrycia instrukcji oraz gałęzi; brak pakietu coverage jest błędem konfiguracji i nie może dać pozornego sukcesu.
 
-Ostatnia weryfikacja (2026-12-13): sh scripts/verify.sh na odtworzonym snapshotcie main 674a71a5f59e7517dbf5167b415e38ef9e270427 — **210/210 testów, 100% pokrycia instrukcji i 100% gałęzi** (1 526 instrukcji, 580 gałęzi). Test test_operator_recovery_cli_restores_exact_legacy_version dodatkowo potwierdza odtworzenie CLI, wersję schematu v1, zgodność rekordu i integrity_check=ok. Środowisko nie mogło wykonać git clone z powodu DNS, więc weryfikacja była przeprowadzona na lokalnie odtworzonym snapshotcie plików pobranych z main; nie jest to potwierdzenie GitHub Actions.
+Ostatni potwierdzony pełny przebieg `sh scripts/verify.sh` wykonano na odtworzonym snapshotcie `main` `cf748777d6054a74bfffc1743c39f6fb014debd4`: **252/252 testów, 100% pokrycia instrukcji i 100% gałęzi** (2 029 instrukcji, 768 gałęzi). Test `test_operator_recovery_cli_restores_exact_legacy_version` sprawdza CLI recovery, dokładną wersję schematu v1, rekord i `integrity_check=ok`.
+
+Po tym pomiarze dodano hardening: aktywację recovery key po revokacji oraz monotoniczność `ledger_sequence` w domenowej weryfikacji łańcucha (commity `75ede623d2bdc7e8729ddb7124e0edc3caa85cbc`, `7c4eba9275f7602fa263415ffea5632a0a54211c`, `0cac60d2784c53ac9371eab47474cd526a60af86`, `0fee986ac82952c7faad2680631d5ff2c9edf61a`). Aktualny `main` ma **254 metody testowe**; pełny runner nie został jeszcze ponownie uruchomiony po tych zmianach, więc 100% coverage nie jest deklarowane dla bieżącego HEAD. W tym środowisku `git clone` kończył się błędem DNS; weryfikacja snapshotu nie jest potwierdzeniem GitHub Actions.
 
 ## Układ
 
