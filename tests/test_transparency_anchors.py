@@ -456,6 +456,7 @@ class TransparencyValidationEdgeTests(unittest.TestCase):
             ((second,), "sequence is not contiguous"),
             ((first, replace(second, previous_anchor_hash=GENESIS_ANCHOR_HASH)), "previous hash mismatch"),
             ((first, replace(second, issued_at=first.issued_at)), "timestamps must increase"),
+            ((first, replace(second, ledger_sequence=0)), "ledger sequence moved backwards"),
             ((first, replace(second, signature="0" * 128)), "signature is invalid"),
         ):
             with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
