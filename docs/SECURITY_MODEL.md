@@ -54,6 +54,16 @@ Lokalny `SQLiteAnchorRepository` używa osobnego pliku bazy, WAL, transakcyjnego
 
 **Granica zaufania:** lokalny SQLite nie jest niezależnym świadkiem. Administrator hosta może przywrócić starszy, sam w sobie poprawnie podpisany snapshot, usuwając wiedzę o nowszych checkpointach. Brakuje jeszcze zewnętrznego dostawcy transparency log, witnessów/gossip, proof of inclusion i consistency, zaufanego czasu oraz rotacji kluczy obsługiwanej przez HSM/KMS. Dopóki te elementy nie powstaną, lokalny checkpoint wykrywa zmianę względem znanego root, ale nie dowodzi, że jest to najnowszy root widziany przez niezależne strony.
 
+## Root anchoring, anti-replay i cykl życia kluczy (1.10c)
+
+Lokalny moduł transparency wprowadza osobny typ podpisanego `RootCheckpoint`. Kanoniczny payload wiąże sekwencję checkpointu, sekwencję ledgeru, root hash i head hash ledgeru, poprzedni checkpoint hash, `key_id`, czas wystawienia i algorytm Ed25519. Hash checkpointu używa odrębnej domeny kryptograficznej. Weryfikacja sprawdza podpis, ciągłość sekwencji, link poprzedniego korzenia, monotoniczność czasu i brak regresji pozycji ledgeru.
+
+`AnchorKeyring` przechowuje wyłącznie klucze publiczne. Rotacja przenosi poprzedni klucz do `RETIRED`; podpis historyczny jest akceptowany jedynie dla czasu wystawienia nie późniejszego niż czas wycofania. Stan `REVOKED` jest fail-closed i odrzuca każdy checkpoint podpisany tym kluczem, również historyczny. Prywatne klucze są przekazywane tylko do operacji podpisania i nie są zapisywane w repozytorium.
+
+`InMemoryAnchorRepository` symuluje lokalny log offline. `SQLiteAnchorRepository` zapewnia trwały lokalny rejestr: `BEGIN IMMEDIATE`, idempotentne retry dokładnie tego samego checkpointu, konflikt dla ponownego użycia sekwencji z inną treścią, kontrolę luk i cofnięć, ograniczenie unikalności hashy oraz blokady UPDATE/DELETE. Przy otwarciu ponownie sprawdza strukturę bazy, kanoniczne payloady, podpisy i cały łańcuch; testy obejmują dwa niezależne połączenia i współbieżne retry.
+
+**Granica zaufania:** lokalny SQLite nie jest zewnętrznym transparency logiem. Nie ma jeszcze dostawcy publikującego checkpoint do niezależnego świadka, proof of inclusion/consistency, uzgodnienia korzeni pomiędzy witnessami ani zaufanego timestamp authority. Administrator hosta może podmienić cały lokalny plik lub przywrócić starszy poprawny snapshot. Wartość `issued_at` jest czasem deklarowanym przez wystawcę, a nie niezależnym dowodem czasu. Revoke unieważnia także historyczne checkpointy danego klucza — operacyjna procedura kompromitacji i odtworzenia z zaufanego zewnętrznego świadka pozostaje wymagana.
+
 ## Cykl życia i współbieżność
 
 `ClaimLifecycle` wymusza graf przejść, stabilny claim hash, idempotencję i terminalność REFUTED. SQLite wykonuje compare-and-append pod `BEGIN IMMEDIATE`, więc dwa niezależne połączenia do wspólnego pliku bazy nie zatwierdzą dwóch przejść z tego samego oczekiwanego event hash. Obecne testy używają dwóch niezależnych połączeń w dwóch wątkach; testy z osobnymi procesami systemowymi i długotrwały test przeciążenia SQLite pozostają otwarte. Adapter pamięciowy nie zapewnia synchronizacji pomiędzy procesami.
