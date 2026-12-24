@@ -162,6 +162,35 @@ class AnchorKeyring:
             )
             self._keys[normalized_id] = new_key
 
+    def activate_recovery_key(
+        self,
+        key_id: str,
+        public_key: bytes,
+        activated_at: datetime,
+    ) -> None:
+        """Restore signing capability after revocation without revalidating revoked history."""
+        normalized_id = _required_text(key_id, "key_id")
+        at = _utc(activated_at, "activated_at")
+        recovery_key = AnchorKey(normalized_id, public_key, AnchorKeyStatus.ACTIVE, at)
+        with self._lock:
+            if normalized_id in self._keys:
+                raise ValueError("anchor key id already exists")
+            if any(key.status is AnchorKeyStatus.ACTIVE for key in self._keys.values()):
+                raise AnchorKeyLifecycleError(
+                    "recovery key activation is allowed only when no key is active"
+                )
+            lifecycle_times = [
+                timestamp
+                for key in self._keys.values()
+                for timestamp in (key.activated_at, key.retired_at, key.revoked_at)
+                if timestamp is not None
+            ]
+            if lifecycle_times and at <= max(lifecycle_times):
+                raise AnchorKeyLifecycleError(
+                    "recovery key activation must follow the latest key lifecycle event"
+                )
+            self._keys[normalized_id] = recovery_key
+
     def revoke(self, key_id: str, revoked_at: datetime) -> None:
         normalized_id = _required_text(key_id, "key_id")
         at = _utc(revoked_at, "revoked_at")
