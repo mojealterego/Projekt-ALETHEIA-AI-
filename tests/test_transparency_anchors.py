@@ -395,6 +395,43 @@ class TransparencyValidationEdgeTests(unittest.TestCase):
         with self.assertRaises(UnknownAnchorKey):
             keyring.verification_key("missing", BASE_TIME)
 
+    def test_recovery_key_restores_signing_after_active_key_revocation(self) -> None:
+        keyring = self.make_keyring()
+        revoked_at = BASE_TIME + timedelta(seconds=2)
+        keyring.revoke("key-one", revoked_at)
+        with self.assertRaises(AnchorKeyLifecycleError):
+            keyring.activate_recovery_key(
+                "recovery-key",
+                self.public_2,
+                BASE_TIME + timedelta(seconds=1),
+            )
+        keyring.activate_recovery_key(
+            "recovery-key",
+            self.public_2,
+            BASE_TIME + timedelta(seconds=3),
+        )
+        self.assertEqual(keyring.active_key_id(), "recovery-key")
+        checkpoint = RootCheckpoint.issue(
+            anchor_sequence=1,
+            ledger_sequence=1,
+            ledger_root_hash=ROOT_B,
+            ledger_head_hash=HEAD_B,
+            previous_anchor_hash=GENESIS_ANCHOR_HASH,
+            key_id="recovery-key",
+            issued_at=BASE_TIME + timedelta(seconds=4),
+            signing_private_key=self.private_2,
+        )
+        self.assertTrue(checkpoint.verify(keyring))
+
+    def test_recovery_key_cannot_be_activated_while_an_active_key_exists(self) -> None:
+        keyring = self.make_keyring()
+        with self.assertRaises(AnchorKeyLifecycleError):
+            keyring.activate_recovery_key(
+                "recovery-key",
+                self.public_2,
+                BASE_TIME + timedelta(seconds=1),
+            )
+
     def test_root_checkpoint_type_validation_and_signature_rejection(self) -> None:
         valid = self.checkpoint()
         with self.assertRaises(TypeError):
