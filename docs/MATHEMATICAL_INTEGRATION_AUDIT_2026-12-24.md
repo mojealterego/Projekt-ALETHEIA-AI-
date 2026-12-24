@@ -216,3 +216,16 @@ Nie wolno uznać testów parsera za dowód matematyczny. Nie wolno uznać atesta
 - Żaden status produkcyjny ani matematyczny nie został podniesiony.
 
 **Status raportu:** AUDIT SOURCES READ / LOCAL EXECUTION NOT RUN / ADAPTERS NOT IMPLEMENTED.
+
+## 9. Aktualizacja wykonania raportu — 2026-12-24
+
+Raport został zapisany na gałęzi `main` w commicie:
+
+- commit raportu: `49a7ac5acbeb3715639682ed0f82824331294f7c`;
+- blob raportu: `f998cb0641a03d38e2439bf66f6441631fb5a2a2`;
+- commit dodający link w README: `84fb1dfffb3bfd8730e0fe49233d484da4a534b2`;
+- blob README po zmianie: `401fd73bf6f4fd2eb7a5807ebc6996801e7f0ca6`.
+
+Obecny odczyt `main` potwierdził obecność raportu i linku w README. Pełne drzewo ALETHEIA ma teraz 52 wpisy; tabela w sekcji 2 opisuje stan bazowy sprzed dodania raportu i linku (51 wpisów oraz ostatni wcześniejszy push 2026-12-13).
+
+Ta aktualizacja nie zmienia oceny technicznej: adaptery nie zostały zaimplementowane, a testy integracyjne, kompilacja Lean/Rocq i replay certyfikatów nie zostały uruchomione. Commit zawiera dokumentację audytową, nie integrację wykonawczą.
