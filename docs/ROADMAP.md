@@ -49,10 +49,14 @@ Zasada wykonania: punkt po punkcie, bez przeskakiwania warunków akceptacji. Zak
   - [x] Trwały adapter SQLite: WAL, transakcyjny append, append-only guards, unikalny checkpoint hash, walidacja całego łańcucha po reopen.
   - [x] Anti-replay: dokładny retry jest idempotentny; konflikt sekwencji, luka, poprzedni-root mismatch i regresja ledgeru są odrzucane.
   - [x] Podstawowy lifecycle kluczy ACTIVE/RETIRED/REVOKED; historyczne podpisy RETIRED są weryfikowane tylko do czasu wycofania, REVOKED działa fail-closed.
-  - [x] Testy checkpointów i SQLite: 42 testy jednostkowe/negatywne/offline/współbieżności; w pełnym lokalnym snapshotcie 252/252 testy oraz 100% instrukcji i gałęzi (2 029 instrukcji, 768 gałęzi).
+  - [x] Jawna aktywacja klucza odzyskiwania po revokacji, wyłącznie przy braku aktywnego klucza i po czasie wszystkich zdarzeń lifecycle; testy warunków odmowy i podpisu nowym kluczem.
+  - [x] Weryfikacja domenowa wymaga monotonicznej `ledger_sequence` w łańcuchu checkpointów.
+  - [x] Testy checkpointów i SQLite: 44 metody testowe obejmujące podpisy, anti-replay, key lifecycle/recovery, SQLite, błędy i współbieżność. Snapshot `cf748777d6054a74bfffc1743c39f6fb014debd4` przechodził 252/252 i 100% coverage (2 029 instrukcji, 768 gałęzi) przed ostatnim hardeningiem.
   - [ ] Zewnętrzny adapter dostawcy HTTP/transparency log: publikacja, receipt verification, bounded retry, timeout, offline outbox i idempotency key.
   - [ ] Niezależni witnesses/gossip, proof of inclusion/consistency oraz wykrywanie rollbacku lokalnego root przez zewnętrzny punkt odniesienia.
-  - [ ] Standby/backup signing keys, procedura incident recovery, trusted timestamp i integracja HSM/KMS; testy rotacji/revokacji z zewnętrznym witness.
+  - [ ] Re-anchor po kompromitacji: odzyskanie ostatniego korzenia z niezależnego świadka i rozpoczęcie nowej epoki; sama aktywacja recovery key nie przywraca wiarygodności historii podpisanej kluczem REVOKED.
+  - [ ] Standby/backup signing keys, trusted timestamp i integracja HSM/KMS; testy rotacji/revokacji z zewnętrznym witness.
+  - [ ] Ponownie uruchomić `sh scripts/verify.sh` na aktualnym `main` (254 metody testowe) po ostatnich poprawkach; historyczny wynik 252/252 nie zamyka tej bramki.
 
 - [x] 1.11a Dozwolone statusy początkowe OPEN / BLOCKED / CONDITIONAL.
 - [x] 1.11b Jawny graf przejść statusów, bez dowolnych skoków i regresji.
