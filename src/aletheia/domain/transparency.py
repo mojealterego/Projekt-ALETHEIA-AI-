@@ -365,6 +365,7 @@ class RootCheckpoint:
 def verify_root_chain(checkpoints: Iterable[RootCheckpoint], keyring: AnchorKeyring) -> str:
     previous_hash = GENESIS_ANCHOR_HASH
     previous_time: datetime | None = None
+    previous_ledger_sequence: int | None = None
     count = 0
     for expected_sequence, checkpoint in enumerate(checkpoints, start=1):
         if not isinstance(checkpoint, RootCheckpoint):
@@ -375,10 +376,16 @@ def verify_root_chain(checkpoints: Iterable[RootCheckpoint], keyring: AnchorKeyr
             raise ValueError("root checkpoint previous hash mismatch")
         if previous_time is not None and checkpoint.issued_at <= previous_time:
             raise ValueError("root checkpoint timestamps must increase strictly")
+        if (
+            previous_ledger_sequence is not None
+            and checkpoint.ledger_sequence < previous_ledger_sequence
+        ):
+            raise ValueError("root checkpoint ledger sequence moved backwards")
         if not checkpoint.verify(keyring):
             raise ValueError("root checkpoint signature is invalid")
         previous_hash = checkpoint.checkpoint_hash
         previous_time = checkpoint.issued_at
+        previous_ledger_sequence = checkpoint.ledger_sequence
         count += 1
     if count == 0:
         return GENESIS_ANCHOR_HASH
