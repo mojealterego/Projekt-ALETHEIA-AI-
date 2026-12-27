@@ -9,6 +9,11 @@ from aletheia.domain.event import (
     encode_audit_export,
     verify_event_chain,
 )
+from aletheia.domain.tool_manifest import (
+    MAX_MANIFEST_BYTES,
+    ManifestValidationError,
+    ValidatedMathematicalToolManifest,
+)
 from aletheia.domain.transparency import (
     ANCHOR_FORMAT,
     ANCHOR_VERSION,
@@ -52,6 +57,9 @@ __all__ = [
     "GENESIS_ANCHOR_HASH",
     "GENESIS_EVENT_HASH",
     "MERKLE_EMPTY_ROOT",
+    "MAX_MANIFEST_BYTES",
+    "ManifestValidationError",
+    "ValidatedMathematicalToolManifest",
     "RevokedAnchorKey",
     "RootCheckpoint",
     "UnknownAnchorKey",
