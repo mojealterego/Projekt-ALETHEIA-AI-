@@ -149,14 +149,14 @@ class LocalWitnessServer:
 
     def __init__(
         self,
-        directory: Path,
+        certificate_path: Path,
+        key_path: Path,
         *,
         witness_id: str,
         signing_private_key: bytes,
         key_id: str,
         fail_after_append_once: bool = False,
     ) -> None:
-        certificate_path, key_path, _ = _create_local_tls_certificate(directory)
         server_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         server_context.load_cert_chain(str(certificate_path), str(key_path))
         self.witness_id = witness_id
@@ -285,20 +285,18 @@ class LocalWitnessServer:
                         )
                         if owner.fail_after_append_once:
                             owner.fail_after_append_once = False
-                            self.close_connection()
+                            self._drop_connection()
                             return
 
                 self._respond(201, response_value)
 
-            def close_connection(self) -> None:
-                self.close_connection_called = True
-                self.close_connection = lambda: None
+            def _drop_connection(self) -> None:
+                self.close_connection = True
                 try:
                     self.connection.shutdown(socket.SHUT_RDWR)
                 except OSError:
                     pass
                 self.connection.close()
-                self.close_connection = lambda: None
 
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.httpd.daemon_threads = True
@@ -340,12 +338,13 @@ class LocalWitnessHttpsE2ETests(unittest.TestCase):
     def test_https_publication_survives_lost_response_restart_and_second_checkpoint(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
-            _, _, client_context = _create_local_tls_certificate(directory)
+            certificate_path, key_path, client_context = _create_local_tls_certificate(directory)
             checkpoint_one = _make_checkpoint(1)
             checkpoint_two = _make_checkpoint(2, checkpoint_one.checkpoint_hash)
 
             with LocalWitnessServer(
-                directory,
+                certificate_path,
+                key_path,
                 witness_id=WITNESS_ID,
                 signing_private_key=WITNESS_PRIVATE,
                 key_id="local-witness-key",
