@@ -352,6 +352,36 @@ class WitnessPublicationTests(unittest.TestCase):
                 self.assertEqual(outbox.get_state(WITNESS_ID, key_one), "FAILED")
                 self.assertEqual(outbox.get_state(second_witness, key_two), "FAILED")
 
+    def test_operator_retry_failed_reuses_same_checkpoint_and_idempotency_key(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = make_checkpoint(1)
+            receipt = make_receipt(checkpoint, [], [])
+            transport = FakeWitnessTransport([
+                WitnessTransportError("UNAUTHORIZED", retryable=False),
+                receipt,
+            ])
+            with SQLiteWitnessOutbox(Path(directory) / "operator-retry.sqlite3") as outbox:
+                service = WitnessPublicationService(outbox, transport, self.trust)
+                key = service.enqueue(WITNESS_ID, checkpoint, created_at=NOW)
+                failed = service.process_one(WITNESS_ID, now=NOW + timedelta(seconds=1))
+                self.assertEqual(failed.state, WitnessPublicationState.FAILED)
+                self.assertEqual(outbox.get_state(WITNESS_ID, key), "FAILED")
+                self.assertTrue(service.retry_failed(
+                    WITNESS_ID,
+                    key,
+                    now=NOW + timedelta(seconds=2),
+                ))
+                self.assertFalse(service.retry_failed(
+                    WITNESS_ID,
+                    key,
+                    now=NOW + timedelta(seconds=3),
+                ))
+                delivered = service.process_one(WITNESS_ID, now=NOW + timedelta(seconds=2))
+                self.assertEqual(delivered.state, WitnessPublicationState.DELIVERED)
+                self.assertEqual(delivered.attempts, 2)
+                self.assertEqual(transport.calls[0]["idempotency_key"], transport.calls[1]["idempotency_key"])
+                self.assertEqual(outbox.get_state(WITNESS_ID, key), "DELIVERED")
+
     def test_invalid_stored_history_blocks_next_publication(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "tampered-history.sqlite3"
