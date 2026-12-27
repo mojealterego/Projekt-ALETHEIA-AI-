@@ -89,13 +89,18 @@ def consistency_path(old_size: int, entries: list[bytes], complete: bool = True)
     return consistency_path(old_size - split, entries[split:], False) + (merkle_hash(entries[:split]).hex(),)
 
 
-def make_checkpoint(sequence: int) -> RootCheckpoint:
+def make_checkpoint(sequence: int, previous_anchor_hash: str | None = None) -> RootCheckpoint:
+    previous_hash = (
+        GENESIS_ANCHOR_HASH
+        if sequence == 1 and previous_anchor_hash is None
+        else previous_anchor_hash or "f" * 64
+    )
     return RootCheckpoint.issue(
         anchor_sequence=sequence,
         ledger_sequence=sequence,
         ledger_root_hash=hashlib.sha256(f"ledger-root-{sequence}".encode()).hexdigest(),
         ledger_head_hash=hashlib.sha256(f"ledger-head-{sequence}".encode()).hexdigest(),
-        previous_anchor_hash=GENESIS_ANCHOR_HASH if sequence == 1 else "f" * 64,
+        previous_anchor_hash=previous_hash,
         key_id="ledger-key",
         issued_at=NOW + timedelta(seconds=sequence),
         signing_private_key=LEDGER_PRIVATE,
@@ -285,7 +290,7 @@ class WitnessPublicationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "history.sqlite3"
             checkpoint_one = make_checkpoint(1)
-            checkpoint_two = make_checkpoint(2)
+            checkpoint_two = make_checkpoint(2, checkpoint_one.checkpoint_hash)
             receipt_one = make_receipt(checkpoint_one, [], [])
             first_leaf = bytes.fromhex(checkpoint_one.checkpoint_hash)
             receipt_two = make_receipt(checkpoint_two, [first_leaf], [first_leaf])
@@ -324,24 +329,28 @@ class WitnessPublicationTests(unittest.TestCase):
 
     def test_permanent_transport_failure_and_invalid_receipt_are_terminal(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            checkpoint_one = make_checkpoint(1)
-            checkpoint_two = make_checkpoint(2)
+            checkpoint = make_checkpoint(1)
+            second_witness = "witness-two"
+            second_trust = WitnessTrustRegistry({
+                WITNESS_ID: self.witness_keys,
+                second_witness: self.witness_keys,
+            })
             transport = FakeWitnessTransport([
                 WitnessTransportError("UNAUTHORIZED", retryable=False),
                 object(),
             ])
             with SQLiteWitnessOutbox(Path(directory) / "terminal.sqlite3") as outbox:
-                service = WitnessPublicationService(outbox, transport, self.trust)
-                key_one = service.enqueue(WITNESS_ID, checkpoint_one, created_at=NOW)
-                key_two = service.enqueue(WITNESS_ID, checkpoint_two, created_at=NOW)
+                service = WitnessPublicationService(outbox, transport, second_trust)
+                key_one = service.enqueue(WITNESS_ID, checkpoint, created_at=NOW)
+                key_two = service.enqueue(second_witness, checkpoint, created_at=NOW)
                 first = service.process_one(WITNESS_ID, now=NOW + timedelta(seconds=1))
-                second = service.process_one(WITNESS_ID, now=NOW + timedelta(seconds=2))
+                second = service.process_one(second_witness, now=NOW + timedelta(seconds=2))
                 self.assertEqual(first.state, WitnessPublicationState.FAILED)
                 self.assertEqual(first.error_code, "UNAUTHORIZED")
                 self.assertEqual(second.state, WitnessPublicationState.FAILED)
                 self.assertEqual(second.error_code, "INVALID_RECEIPT")
                 self.assertEqual(outbox.get_state(WITNESS_ID, key_one), "FAILED")
-                self.assertEqual(outbox.get_state(WITNESS_ID, key_two), "FAILED")
+                self.assertEqual(outbox.get_state(second_witness, key_two), "FAILED")
 
     def test_invalid_stored_history_blocks_next_publication(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -366,7 +375,7 @@ class WitnessPublicationTests(unittest.TestCase):
                 service = WitnessPublicationService(outbox, transport, self.trust)
                 result = service.process_one(WITNESS_ID, now=NOW + timedelta(seconds=3))
                 self.assertEqual(result.state, WitnessPublicationState.FAILED)
-                self.assertEqual(result.error_code, "INVALID_RECEIPT")
+                self.assertEqual(result.error_code, "LOCAL_HISTORY_INVALID")
                 self.assertEqual(transport.calls, [])
 
     def test_v1_migration_backfills_checkpoint_for_existing_delivered_receipt(self) -> None:
