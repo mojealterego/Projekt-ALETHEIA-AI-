@@ -13,6 +13,16 @@ from aletheia.application.verification_policy import (
     VerificationPolicy,
     VerificationRejected,
 )
+from aletheia.application.witness import (
+    TransparencyWitness,
+    WitnessOutbox,
+    WitnessOutboxItem,
+    WitnessPublicationResult,
+    WitnessPublicationService,
+    WitnessPublicationState,
+    WitnessTransportError,
+    WitnessTreeHead,
+)
 
 __all__ = [
     "ClaimAlreadyExists",
@@ -24,4 +34,12 @@ __all__ = [
     "TrustedVerifier",
     "VerificationPolicy",
     "VerificationRejected",
+    "TransparencyWitness",
+    "WitnessOutbox",
+    "WitnessOutboxItem",
+    "WitnessPublicationResult",
+    "WitnessPublicationService",
+    "WitnessPublicationState",
+    "WitnessTransportError",
+    "WitnessTreeHead",
 ]
