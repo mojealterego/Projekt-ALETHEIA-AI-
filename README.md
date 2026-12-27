@@ -61,6 +61,8 @@ Po tym pomiarze dodano hardening: aktywację recovery key po revokacji oraz mono
 - [Architektura i kontrakty](docs/ARCHITECTURE.md)
 - [Granice integracji z projektami źródłowymi](docs/INTEGRATION_BOUNDARIES.md)
 - [Audyt integracji matematycznej — 2026-12-24](docs/MATHEMATICAL_INTEGRATION_AUDIT_2026-12-24.md)
+- [Katalog adapterów matematycznych](docs/MATHEMATICAL_ADAPTER_CATALOG.md)
+- [JSON Schema manifestu narzędzia matematycznego](schemas/mathematical-tool-manifest.schema.json)
 - [Roadmapa](docs/ROADMAP.md)
 - [Model zagrożeń](docs/SECURITY_MODEL.md)
 - [Polityka pochodzenia i statusów](docs/VERIFICATION_POLICY.md)
