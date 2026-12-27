@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 import hashlib
+import json
 from pathlib import Path
+import sqlite3
 import tempfile
 import unittest
 
@@ -30,6 +32,7 @@ from aletheia.infrastructure.sqlite_witness_outbox import (
     SQLiteWitnessOutbox,
     WitnessOutboxConflict,
     WitnessOutboxLeaseError,
+    WitnessOutboxSchemaError,
 )
 
 
@@ -365,6 +368,143 @@ class WitnessPublicationTests(unittest.TestCase):
                 self.assertEqual(result.state, WitnessPublicationState.FAILED)
                 self.assertEqual(result.error_code, "INVALID_RECEIPT")
                 self.assertEqual(transport.calls, [])
+
+    def test_v1_migration_backfills_checkpoint_for_existing_delivered_receipt(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "legacy-v1.sqlite3"
+            checkpoint = make_checkpoint(1)
+            receipt = make_receipt(checkpoint, [], [])
+            key = WitnessPublicationService.idempotency_key(WITNESS_ID, checkpoint)
+            timestamp = NOW.isoformat(timespec="microseconds").replace("+00:00", "Z")
+            checkpoint_json = json.dumps(checkpoint.to_dict(), sort_keys=True, separators=(",", ":"))
+            receipt_json = json.dumps(receipt.to_dict(), sort_keys=True, separators=(",", ":"))
+            connection = sqlite3.connect(path)
+            try:
+                connection.execute(
+                    """CREATE TABLE witness_publication_outbox (
+                        witness_id TEXT NOT NULL,
+                        idempotency_key TEXT NOT NULL,
+                        checkpoint_hash TEXT NOT NULL,
+                        checkpoint_json TEXT NOT NULL,
+                        state TEXT NOT NULL,
+                        attempts INTEGER NOT NULL,
+                        next_attempt_at TEXT NOT NULL,
+                        lease_token TEXT,
+                        lease_until TEXT,
+                        receipt_json TEXT,
+                        error_code TEXT,
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL,
+                        PRIMARY KEY(witness_id, idempotency_key),
+                        UNIQUE(witness_id, checkpoint_hash)
+                    )"""
+                )
+                connection.execute(
+                    """CREATE INDEX witness_outbox_ready_idx
+                       ON witness_publication_outbox(witness_id, state, next_attempt_at, created_at)"""
+                )
+                connection.execute(
+                    """CREATE TABLE witness_tree_heads (
+                        witness_id TEXT PRIMARY KEY,
+                        tree_size INTEGER NOT NULL,
+                        root_hash TEXT NOT NULL,
+                        receipt_json TEXT NOT NULL,
+                        updated_at TEXT NOT NULL
+                    )"""
+                )
+                connection.execute(
+                    """INSERT INTO witness_publication_outbox VALUES
+                       (?, ?, ?, ?, 'DELIVERED', 1, ?, NULL, NULL, ?, NULL, ?, ?)""",
+                    (
+                        WITNESS_ID, key, checkpoint.checkpoint_hash, checkpoint_json,
+                        timestamp, receipt_json, timestamp, timestamp,
+                    ),
+                )
+                connection.execute(
+                    "INSERT INTO witness_tree_heads VALUES (?, ?, ?, ?, ?)",
+                    (WITNESS_ID, receipt.tree_size, receipt.tree_root_hash, receipt_json, timestamp),
+                )
+                connection.execute("PRAGMA user_version = 1")
+                connection.commit()
+            finally:
+                connection.close()
+
+            with SQLiteWitnessOutbox(path) as migrated:
+                head = migrated.get_tree_head(WITNESS_ID)
+                self.assertEqual(head.checkpoint, checkpoint)
+                self.assertEqual(head.receipt, receipt)
+                self.assertEqual(migrated.list_tree_heads(WITNESS_ID), (head,))
+            connection = sqlite3.connect(path)
+            try:
+                self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 2)
+                self.assertIn(
+                    "checkpoint_json",
+                    {row[1] for row in connection.execute("PRAGMA table_info(witness_tree_heads)")},
+                )
+            finally:
+                connection.close()
+
+    def test_v1_migration_fails_closed_when_delivered_checkpoint_is_missing(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "incomplete-v1.sqlite3"
+            checkpoint = make_checkpoint(1)
+            receipt = make_receipt(checkpoint, [], [])
+            timestamp = NOW.isoformat(timespec="microseconds").replace("+00:00", "Z")
+            receipt_json = json.dumps(receipt.to_dict(), sort_keys=True, separators=(",", ":"))
+            connection = sqlite3.connect(path)
+            try:
+                connection.execute(
+                    """CREATE TABLE witness_publication_outbox (
+                        witness_id TEXT NOT NULL,
+                        idempotency_key TEXT NOT NULL,
+                        checkpoint_hash TEXT NOT NULL,
+                        checkpoint_json TEXT NOT NULL,
+                        state TEXT NOT NULL,
+                        attempts INTEGER NOT NULL,
+                        next_attempt_at TEXT NOT NULL,
+                        lease_token TEXT,
+                        lease_until TEXT,
+                        receipt_json TEXT,
+                        error_code TEXT,
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL,
+                        PRIMARY KEY(witness_id, idempotency_key),
+                        UNIQUE(witness_id, checkpoint_hash)
+                    )"""
+                )
+                connection.execute(
+                    """CREATE INDEX witness_outbox_ready_idx
+                       ON witness_publication_outbox(witness_id, state, next_attempt_at, created_at)"""
+                )
+                connection.execute(
+                    """CREATE TABLE witness_tree_heads (
+                        witness_id TEXT PRIMARY KEY,
+                        tree_size INTEGER NOT NULL,
+                        root_hash TEXT NOT NULL,
+                        receipt_json TEXT NOT NULL,
+                        updated_at TEXT NOT NULL
+                    )"""
+                )
+                connection.execute(
+                    "INSERT INTO witness_tree_heads VALUES (?, ?, ?, ?, ?)",
+                    (WITNESS_ID, receipt.tree_size, receipt.tree_root_hash, receipt_json, timestamp),
+                )
+                connection.execute("PRAGMA user_version = 1")
+                connection.commit()
+            finally:
+                connection.close()
+
+            with self.assertRaises(WitnessOutboxSchemaError):
+                SQLiteWitnessOutbox(path)
+            connection = sqlite3.connect(path)
+            try:
+                self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 1)
+                self.assertNotIn(
+                    "checkpoint_json",
+                    {row[1] for row in connection.execute("PRAGMA table_info(witness_tree_heads)")},
+                )
+            finally:
+                connection.close()
 
     def test_invalid_constructor_and_closed_outbox_states(self) -> None:
         for path in ("", " "):
