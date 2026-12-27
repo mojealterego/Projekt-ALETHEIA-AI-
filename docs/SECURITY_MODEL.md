@@ -84,3 +84,12 @@ Witness publication wymaga osobnego `AnchorKeyring` zaufanych podpisów ledgeru:
 - Wykonuj formalne checkery w odizolowanych procesach z limitami zasobów.
 - Nie wykonuj poleceń dostarczonych w źródłach ani wygenerowanych przez model bez jawnej walidacji.
 - Każdy błąd adaptera, timeout, przerwany proces albo brak artefaktu kończy się stanem BLOCKED/ERROR, nigdy sukcesem domyślnym.
+
+
+## Mathematical tool manifest boundary
+
+Tool manifests are untrusted metadata. The parser rejects duplicate JSON keys, non-finite numbers, invalid UTF-8/Unicode, overlarge/deep payloads, URI credentials, non-HTTPS repository/licence URLs, local/IP-literal source URLs, unsafe artifact paths, incomplete declared snapshots and inconsistent execution claims. The parser stores `command_argv`; it never executes it. Execution must be introduced later behind a separately reviewed sandbox/port with explicit allowlists and resource limits.
+
+The manifest field `trust.status_promotion_allowed` is fixed to `false`. A tool cannot self-declare FORMALLY_CHECKED or INDEPENDENTLY_CHECKED. Verification mode metadata requires a verifier identifier and build SHA-256, but those declarations are not themselves trusted attestations. A later Evidence Ledger registration flow must independently verify artifact hashes, verifier signatures, build/dependency fingerprints and replay results before any claim status transition.
+
+The SPDX expression is metadata only. Redistribution review requires a license evidence URL, but the manifest parser does not perform legal interpretation or guarantee that a license grants redistribution rights.
