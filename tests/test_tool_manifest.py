@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 import unittest
 
 from aletheia.domain.tool_manifest import (
@@ -70,6 +71,18 @@ class MathematicalToolManifestTests(unittest.TestCase):
         with self.assertRaises(ManifestValidationError) as raised:
             ValidatedMathematicalToolManifest.from_json(value)
         self.assertEqual(raised.exception.code, expected_code)
+
+    def test_checked_in_json_schema_is_valid_and_preserves_trust_boundaries(self) -> None:
+        schema_path = Path(__file__).resolve().parents[1] / "schemas" / "mathematical-tool-manifest.schema.json"
+        schema = json.loads(schema_path.read_text(encoding="utf-8"))
+        self.assertEqual(schema["$schema"], "https://json-schema.org/draft/2020-12/schema")
+        self.assertEqual(schema["properties"]["manifest_version"]["const"], 1)
+        self.assertEqual(schema["properties"]["trust"]["properties"]["status_promotion_allowed"]["const"], False)
+        self.assertGreaterEqual(len(schema["allOf"]), 8)
+        self.assertEqual(
+            schema["properties"]["source"]["properties"]["repository_url"]["pattern"],
+            "^https://",
+        )
 
     def test_valid_manifest_is_normalized_and_hashed_deterministically(self) -> None:
         first = ValidatedMathematicalToolManifest.from_mapping(valid_manifest())
