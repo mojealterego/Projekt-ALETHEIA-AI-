@@ -467,7 +467,7 @@ class SQLiteWitnessOutbox:
                               next_attempt_at, lease_until
                        FROM witness_publication_outbox
                        WHERE witness_id = ? AND state IN ('PENDING', 'LEASED')
-                       ORDER BY created_at ASC, idempotency_key ASC
+                       ORDER BY rowid ASC
                        LIMIT 1""",
                     (normalized_witness,),
                 ).fetchone()
