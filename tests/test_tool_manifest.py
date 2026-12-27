@@ -150,6 +150,13 @@ class MathematicalToolManifestTests(unittest.TestCase):
         )
         self.assert_manifest_error(raw, "INVALID_UNICODE")
 
+    def test_unpaired_unicode_in_object_keys_is_rejected(self) -> None:
+        raw = json.dumps(valid_manifest()).replace(
+            '"manifest_version": 1',
+            '"\\ud800": 1, "manifest_version": 1',
+        )
+        self.assert_manifest_error(raw, "INVALID_UNICODE")
+
     def test_manifest_size_limit_is_enforced_before_json_parsing(self) -> None:
         raw = " " * (MAX_MANIFEST_BYTES + 1)
         self.assert_manifest_error(raw, "MAX_BYTES")
