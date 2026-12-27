@@ -337,6 +337,17 @@ class LocalWitnessHttpsE2ETests(unittest.TestCase):
             )
         ])
         self.trust = WitnessTrustRegistry({WITNESS_ID: self.witness_keyring})
+        self.checkpoint_keyring = AnchorKeyring([
+            AnchorKey(
+                "ledger-test-key",
+                ed25519.Ed25519PrivateKey.from_private_bytes(LEDGER_PRIVATE).public_key().public_bytes(
+                    serialization.Encoding.Raw,
+                    serialization.PublicFormat.Raw,
+                ),
+                AnchorKeyStatus.ACTIVE,
+                NOW - timedelta(days=1),
+            )
+        ])
 
     def test_https_publication_survives_lost_response_restart_and_second_checkpoint(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -362,7 +373,7 @@ class LocalWitnessHttpsE2ETests(unittest.TestCase):
                 database_path = directory / "witness-outbox.sqlite3"
 
                 with SQLiteWitnessOutbox(database_path) as outbox:
-                    service = WitnessPublicationService(outbox, transport, self.trust)
+                    service = WitnessPublicationService(outbox, transport, self.trust, self.checkpoint_keyring)
                     first_key = service.enqueue(WITNESS_ID, checkpoint_one, created_at=NOW)
                     first_attempt = service.process_one(
                         WITNESS_ID,
@@ -376,7 +387,7 @@ class LocalWitnessHttpsE2ETests(unittest.TestCase):
                     self.assertIsNone(outbox.get_tree_head(WITNESS_ID))
 
                 with SQLiteWitnessOutbox(database_path) as reopened:
-                    service = WitnessPublicationService(reopened, transport, self.trust)
+                    service = WitnessPublicationService(reopened, transport, self.trust, self.checkpoint_keyring)
                     second_attempt = service.process_one(
                         WITNESS_ID,
                         now=NOW + timedelta(seconds=3),
