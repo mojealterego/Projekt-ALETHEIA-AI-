@@ -91,6 +91,9 @@ class WitnessOutbox(Protocol):
     def list_tree_heads(self, witness_id: str) -> tuple[WitnessTreeHead, ...]:
         raise NotImplementedError  # pragma: no cover - structural Protocol method
 
+    def retry_failed(self, witness_id: str, idempotency_key: str, now: datetime) -> bool:
+        raise NotImplementedError  # pragma: no cover - structural Protocol method
+
     def claim_next(
         self,
         witness_id: str,
@@ -146,6 +149,7 @@ class WitnessPublicationService:
             "enqueue",
             "get_tree_head",
             "list_tree_heads",
+            "retry_failed",
             "claim_next",
             "mark_delivered",
             "schedule_retry",
@@ -186,6 +190,21 @@ class WitnessPublicationService:
         timestamp = self._normalize_time(created_at, "created_at")
         self._outbox.enqueue(witness_id.strip(), checkpoint, key, timestamp)
         return key
+
+    def retry_failed(
+        self,
+        witness_id: str,
+        idempotency_key: str,
+        *,
+        now: datetime,
+    ) -> bool:
+        normalized_witness = witness_id.strip() if isinstance(witness_id, str) else ""
+        if not normalized_witness or "\x00" in normalized_witness:
+            raise ValueError("witness_id must be non-empty text without NUL")
+        if not isinstance(idempotency_key, str) or re.fullmatch(r"[0-9a-f]{64}", idempotency_key) is None:
+            raise ValueError("idempotency_key must be a lowercase SHA-256 digest")
+        timestamp = self._normalize_time(now, "now")
+        return self._outbox.retry_failed(normalized_witness, idempotency_key, timestamp)
 
     @staticmethod
     def _normalize_time(value: datetime, field: str) -> datetime:
