@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import copy
 import json
 import unittest
 
@@ -97,6 +96,27 @@ class MathematicalToolManifestTests(unittest.TestCase):
         second = ValidatedMathematicalToolManifest.from_mapping(reordered)
         self.assertEqual(first.canonical_json, second.canonical_json)
         self.assertEqual(first.sha256, second.sha256)
+
+    def test_non_finite_exponent_numbers_are_rejected(self) -> None:
+        raw = json.dumps(valid_manifest()).replace('"seed": 0', '"seed": 1e10000')
+        self.assert_manifest_error(raw, "NON_FINITE_NUMBER")
+
+    def test_raw_python_string_with_surrogate_is_rejected_without_leaking_encoding_error(self) -> None:
+        with self.assertRaises(ManifestValidationError) as raised:
+            ValidatedMathematicalToolManifest.from_json("\ud800")
+        self.assertEqual(raised.exception.code, "INVALID_UNICODE")
+
+    def test_validated_manifest_constructor_rechecks_canonical_identity(self) -> None:
+        parsed = ValidatedMathematicalToolManifest.from_mapping(valid_manifest())
+        with self.assertRaises(ManifestValidationError) as raised:
+            ValidatedMathematicalToolManifest(
+                canonical_json=parsed.canonical_json,
+                sha256="0" * 64,
+                tool_id=parsed.tool_id,
+                category=parsed.category,
+                repository_url=parsed.repository_url,
+            )
+        self.assertEqual(raised.exception.code, "MANIFEST_IDENTITY_MISMATCH")
 
     def test_from_mapping_does_not_retain_mutable_input_references(self) -> None:
         source = valid_manifest()
