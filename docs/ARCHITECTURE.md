@@ -120,3 +120,12 @@ Test `test_witness_http_e2e.py` uruchamia lokalny serwer referencyjny przez praw
 ## Wybory technologiczne
 
 Rdzeń domenowy ma być mały i możliwy do przeniesienia do Rust po ustabilizowaniu kontraktów. Python pozostaje warstwą adapterów i badań. Lean oraz Rocq/Coq są kandydatami na backendy formalne; żaden backend nie jest uznawany za wiarygodny wyłącznie z powodu integracji. Każdy adapter przejdzie testy kontraktowe i walidację artefaktów.
+
+
+## Mathematical tool manifests
+
+`ValidatedMathematicalToolManifest` is a domain value for strict, non-executable manifest validation. It accepts UTF-8 JSON or a JSON-compatible mapping, rejects duplicate object keys and non-finite numbers, bounds input bytes and nesting, enforces schema version 1 and canonicalizes to sorted compact JSON with SHA-256 identity. Its summary fields are bound to that canonical content and are rechecked when constructed.
+
+The validator enforces HTTPS-only repository/licence evidence URLs, GitHub owner/repository identity, safe relative artifact paths, complete snapshot requirements, bounded argv/time/memory/network declaration, deterministic replay consistency, verifier identity for non-trivial verification modes, and a hard `status_promotion_allowed = false` rule. `command_argv` is stored as declarative metadata only; this domain module never launches it.
+
+This is not yet a tool executor, source importer, Evidence Ledger registration use case, proof checker or kernel replay. A validated manifest proves only that the metadata is structurally and semantically admissible under this schema; it does not prove that the declared tool exists, is correctly built, is licensed for redistribution, or returns correct mathematical results.
