@@ -5,6 +5,7 @@ import copy
 import hashlib
 import ipaddress
 import json
+import math
 import re
 from typing import Any, Mapping
 from urllib.parse import urlsplit
@@ -88,7 +89,10 @@ def _check_tree(value: Any, path: str = "$", depth: int = 0) -> None:
             value.encode("utf-8", errors="strict")
         except UnicodeEncodeError as exc:
             raise ManifestValidationError(path, "INVALID_UNICODE", "strings must contain valid Unicode scalar values") from exc
-    elif value is None or type(value) in (int, float, bool):
+    elif type(value) is float:
+        if not math.isfinite(value):
+            _fail(path, "NON_FINITE_NUMBER", "non-finite numbers are forbidden")
+    elif value is None or type(value) in (int, bool):
         return
     else:
         _fail(path, "INVALID_JSON_VALUE", f"unsupported value type {type(value).__name__}")
@@ -432,6 +436,37 @@ class ValidatedMathematicalToolManifest:
     category: str
     repository_url: str
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.canonical_json, str):
+            _fail("$", "INVALID_CANONICAL_JSON", "canonical_json must be text")
+        try:
+            encoded = self.canonical_json.encode("utf-8", errors="strict")
+            if len(encoded) > MAX_MANIFEST_BYTES:
+                _fail("$", "MAX_BYTES", f"manifest exceeds {MAX_MANIFEST_BYTES} bytes")
+            value = json.loads(
+                self.canonical_json,
+                object_pairs_hook=_reject_duplicate_keys,
+                parse_constant=_reject_non_finite,
+            )
+        except ManifestValidationError:
+            raise
+        except (UnicodeEncodeError, json.JSONDecodeError, RecursionError) as exc:
+            raise ManifestValidationError("$", "INVALID_CANONICAL_JSON", "canonical manifest JSON is invalid") from exc
+        _check_tree(value)
+        manifest = _validate_manifest(value)
+        expected_canonical = json.dumps(
+            manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
+        )
+        expected_hash = hashlib.sha256(expected_canonical.encode("utf-8")).hexdigest()
+        if self.canonical_json != expected_canonical or self.sha256 != expected_hash:
+            _fail("$", "MANIFEST_IDENTITY_MISMATCH", "canonical manifest and SHA-256 identity do not match")
+        if (
+            self.tool_id != manifest["tool"]["id"]
+            or self.category != manifest["tool"]["category"]
+            or self.repository_url != manifest["source"]["repository_url"]
+        ):
+            _fail("$", "MANIFEST_METADATA_MISMATCH", "manifest summary fields do not match canonical content")
+
     @classmethod
     def from_json(cls, raw: str | bytes) -> ValidatedMathematicalToolManifest:
         if isinstance(raw, bytes):
@@ -445,7 +480,11 @@ class ValidatedMathematicalToolManifest:
             raise TypeError("raw manifest must be str or bytes")
         if not text:
             _fail("$", "EMPTY_DOCUMENT", "manifest document is empty")
-        if len(text.encode("utf-8")) > MAX_MANIFEST_BYTES:
+        try:
+            encoded = text.encode("utf-8", errors="strict")
+        except UnicodeEncodeError as exc:
+            raise ManifestValidationError("$", "INVALID_UNICODE", "manifest text contains invalid Unicode") from exc
+        if len(encoded) > MAX_MANIFEST_BYTES:
             _fail("$", "MAX_BYTES", f"manifest exceeds {MAX_MANIFEST_BYTES} bytes")
         try:
             value = json.loads(
