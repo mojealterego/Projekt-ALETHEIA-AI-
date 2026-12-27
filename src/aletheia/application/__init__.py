@@ -16,6 +16,7 @@ from aletheia.application.verification_policy import (
 from aletheia.application.witness import (
     TransparencyWitness,
     WitnessOutbox,
+    WitnessOutboxIntegrityError,
     WitnessOutboxItem,
     WitnessPublicationResult,
     WitnessPublicationService,
@@ -36,6 +37,7 @@ __all__ = [
     "VerificationRejected",
     "TransparencyWitness",
     "WitnessOutbox",
+    "WitnessOutboxIntegrityError",
     "WitnessOutboxItem",
     "WitnessPublicationResult",
     "WitnessPublicationService",
