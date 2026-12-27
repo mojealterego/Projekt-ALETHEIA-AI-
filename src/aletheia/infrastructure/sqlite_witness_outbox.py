@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 import json
 from os import fspath
 from pathlib import Path
@@ -15,7 +15,7 @@ from aletheia.domain.transparency import RootCheckpoint
 from aletheia.domain.witness import WitnessReceipt
 
 
-OUTBOX_SCHEMA_VERSION = 1
+OUTBOX_SCHEMA_VERSION = 2
 _ERROR_CODE = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
 _HASH_CODE = re.compile(r"^[0-9a-f]{64}$")
 
@@ -178,9 +178,65 @@ class SQLiteWitnessOutbox:
                         tree_size INTEGER NOT NULL CHECK(tree_size > 0),
                         root_hash TEXT NOT NULL CHECK(length(root_hash) = 64),
                         receipt_json TEXT NOT NULL,
+                        checkpoint_json TEXT NOT NULL,
                         updated_at TEXT NOT NULL
                     )"""
                 )
+                self._connection.execute(f"PRAGMA user_version = {OUTBOX_SCHEMA_VERSION}")
+                self._connection.execute("COMMIT")
+            except Exception:
+                if self._connection.in_transaction:
+                    self._connection.execute("ROLLBACK")
+                raise
+        elif version == 1:
+            self._connection.execute("BEGIN IMMEDIATE")
+            try:
+                columns = {
+                    row["name"]
+                    for row in self._connection.execute("PRAGMA table_info(witness_tree_heads)").fetchall()
+                }
+                if "checkpoint_json" not in columns:
+                    self._connection.execute(
+                        "ALTER TABLE witness_tree_heads ADD COLUMN checkpoint_json TEXT"
+                    )
+                rows = self._connection.execute(
+                    "SELECT witness_id, receipt_json FROM witness_tree_heads"
+                ).fetchall()
+                for row in rows:
+                    try:
+                        receipt = WitnessReceipt.from_dict(json.loads(row["receipt_json"]))
+                    except (TypeError, ValueError, json.JSONDecodeError) as exc:
+                        raise WitnessOutboxSchemaError(
+                            "cannot migrate malformed witness tree-head receipt"
+                        ) from exc
+                    queued = self._connection.execute(
+                        """SELECT checkpoint_json FROM witness_publication_outbox
+                           WHERE witness_id = ? AND checkpoint_hash = ? AND state = 'DELIVERED'""",
+                        (row["witness_id"], receipt.checkpoint_hash),
+                    ).fetchone()
+                    if queued is None:
+                        raise WitnessOutboxSchemaError(
+                            "cannot migrate witness tree head without its delivered checkpoint"
+                        )
+                    try:
+                        checkpoint = RootCheckpoint.from_dict(json.loads(queued["checkpoint_json"]))
+                    except (TypeError, ValueError, json.JSONDecodeError) as exc:
+                        raise WitnessOutboxSchemaError(
+                            "cannot migrate malformed delivered checkpoint"
+                        ) from exc
+                    if checkpoint.checkpoint_hash != receipt.checkpoint_hash:
+                        raise WitnessOutboxSchemaError(
+                            "cannot migrate mismatched witness tree-head checkpoint"
+                        )
+                    self._connection.execute(
+                        "UPDATE witness_tree_heads SET checkpoint_json = ? WHERE witness_id = ?",
+                        (queued["checkpoint_json"], row["witness_id"]),
+                    )
+                missing = self._connection.execute(
+                    "SELECT 1 FROM witness_tree_heads WHERE checkpoint_json IS NULL LIMIT 1"
+                ).fetchone()
+                if missing is not None:
+                    raise WitnessOutboxSchemaError("witness tree-head checkpoint migration is incomplete")
                 self._connection.execute(f"PRAGMA user_version = {OUTBOX_SCHEMA_VERSION}")
                 self._connection.execute("COMMIT")
             except Exception:
@@ -214,6 +270,7 @@ class SQLiteWitnessOutbox:
                 ("tree_size", "INTEGER", 0),
                 ("root_hash", "TEXT", 0),
                 ("receipt_json", "TEXT", 0),
+                ("checkpoint_json", "TEXT", 0),
                 ("updated_at", "TEXT", 0),
             ),
         }
@@ -310,7 +367,7 @@ class SQLiteWitnessOutbox:
         with self._lock:
             self._ensure_open()
             row = self._connection.execute(
-                """SELECT tree_size, root_hash, receipt_json, updated_at
+                """SELECT tree_size, root_hash, receipt_json, checkpoint_json, updated_at
                    FROM witness_tree_heads WHERE witness_id = ?""",
                 (normalized_witness,),
             ).fetchone()
@@ -318,8 +375,14 @@ class SQLiteWitnessOutbox:
                 return None
             try:
                 receipt = WitnessReceipt.from_dict(json.loads(row["receipt_json"]))
+                checkpoint = RootCheckpoint.from_dict(json.loads(row["checkpoint_json"]))
                 updated_at = _parse_timestamp(row["updated_at"], "tree head updated_at")
-                if receipt.tree_size != int(row["tree_size"]) or receipt.tree_root_hash != row["root_hash"]:
+                if (
+                    receipt.tree_size != int(row["tree_size"])
+                    or receipt.tree_root_hash != row["root_hash"]
+                    or checkpoint.checkpoint_hash != receipt.checkpoint_hash
+                    or receipt.witness_id != normalized_witness
+                ):
                     raise WitnessOutboxSchemaError("stored witness tree head does not match receipt")
             except (TypeError, ValueError, json.JSONDecodeError) as exc:
                 raise WitnessOutboxSchemaError("stored witness tree head receipt is invalid") from exc
@@ -328,8 +391,52 @@ class SQLiteWitnessOutbox:
                 tree_size=int(row["tree_size"]),
                 root_hash=row["root_hash"],
                 updated_at=updated_at,
+                checkpoint=checkpoint,
                 receipt=receipt,
             )
+
+    def list_tree_heads(self, witness_id: str) -> tuple[WitnessTreeHead, ...]:
+        normalized_witness = _validate_witness_id(witness_id)
+        with self._lock:
+            self._ensure_open()
+            rows = self._connection.execute(
+                """SELECT checkpoint_json, receipt_json, updated_at
+                   FROM witness_publication_outbox
+                   WHERE witness_id = ? AND state = 'DELIVERED'
+                   ORDER BY created_at ASC, idempotency_key ASC""",
+                (normalized_witness,),
+            ).fetchall()
+            history: list[WitnessTreeHead] = []
+            seen_sizes: set[int] = set()
+            for row in rows:
+                try:
+                    checkpoint = RootCheckpoint.from_dict(json.loads(row["checkpoint_json"]))
+                    receipt = WitnessReceipt.from_dict(json.loads(row["receipt_json"]))
+                    updated_at = _parse_timestamp(row["updated_at"], "outbox updated_at")
+                except (TypeError, ValueError, json.JSONDecodeError) as exc:
+                    raise WitnessOutboxSchemaError("stored delivered witness record is invalid") from exc
+                if (
+                    receipt.witness_id != normalized_witness
+                    or receipt.checkpoint_hash != checkpoint.checkpoint_hash
+                ):
+                    raise WitnessOutboxSchemaError("stored delivered receipt/checkpoint identity mismatch")
+                if receipt.tree_size in seen_sizes:
+                    raise WitnessOutboxSchemaError("multiple delivered receipts claim the same tree size")
+                seen_sizes.add(receipt.tree_size)
+                history.append(
+                    WitnessTreeHead(
+                        witness_id=normalized_witness,
+                        tree_size=receipt.tree_size,
+                        root_hash=receipt.tree_root_hash,
+                        updated_at=updated_at,
+                        checkpoint=checkpoint,
+                        receipt=receipt,
+                    )
+                )
+            history.sort(key=lambda item: (item.tree_size, item.updated_at))
+            if len({item.tree_size for item in history}) != len(history):
+                raise WitnessOutboxSchemaError("witness tree history has duplicate tree sizes")
+            return tuple(history)
 
     def claim_next(
         self,
@@ -461,18 +568,24 @@ class SQLiteWitnessOutbox:
                     if receipt.tree_size < int(head["tree_size"]):
                         raise WitnessOutboxTreeHeadConflict("witness tree head moved backwards")
                 self._connection.execute(
-                    """INSERT INTO witness_tree_heads(witness_id, tree_size, root_hash, receipt_json, updated_at)
-                       VALUES (?, ?, ?, ?, ?)
+                    """INSERT INTO witness_tree_heads(
+                           witness_id, tree_size, root_hash, receipt_json, checkpoint_json, updated_at
+                       ) VALUES (?, ?, ?, ?, ?, ?)
                        ON CONFLICT(witness_id) DO UPDATE SET
                          tree_size = excluded.tree_size,
                          root_hash = excluded.root_hash,
                          receipt_json = excluded.receipt_json,
+                         checkpoint_json = excluded.checkpoint_json,
                          updated_at = excluded.updated_at""",
                     (
                         item.witness_id,
                         receipt.tree_size,
                         receipt.tree_root_hash,
                         receipt_json,
+                        json.dumps(
+                            item.checkpoint.to_dict(), ensure_ascii=False, sort_keys=True,
+                            separators=(",", ":"), allow_nan=False,
+                        ),
                         now_text,
                     ),
                 )
@@ -494,11 +607,16 @@ class SQLiteWitnessOutbox:
         item: WitnessOutboxItem,
         next_attempt_at: datetime,
         error_code: str,
+        updated_at: datetime,
     ) -> None:
-        self._finish_lease(item, "PENDING", _timestamp(next_attempt_at), _validate_error_code(error_code))
+        self._finish_lease(
+            item, "PENDING", _timestamp(next_attempt_at), _validate_error_code(error_code), _timestamp(updated_at)
+        )
 
-    def mark_failed(self, item: WitnessOutboxItem, error_code: str) -> None:
-        self._finish_lease(item, "FAILED", None, _validate_error_code(error_code))
+    def mark_failed(self, item: WitnessOutboxItem, error_code: str, failed_at: datetime) -> None:
+        self._finish_lease(
+            item, "FAILED", None, _validate_error_code(error_code), _timestamp(failed_at)
+        )
 
     def _finish_lease(
         self,
@@ -506,12 +624,13 @@ class SQLiteWitnessOutbox:
         new_state: str,
         next_attempt_at: str | None,
         error_code: str,
+        updated_at: str,
     ) -> None:
         if not isinstance(item, WitnessOutboxItem):
             raise TypeError("item must be a WitnessOutboxItem")
         if new_state not in {"PENDING", "FAILED"}:
             raise ValueError("new_state must be PENDING or FAILED")
-        now_text = _timestamp(datetime.now(timezone.utc))
+        now_text = updated_at
         with self._lock:
             self._ensure_open()
             self._connection.execute("BEGIN IMMEDIATE")
