@@ -241,6 +241,12 @@ class HttpTransparencyWitness:
                     raise WitnessTransportError("RESPONSE_TOO_LARGE", retryable=False)
                 chunks.append(chunk)
             raw = b"".join(chunks)
+        except WitnessTransportError:
+            raise
+        except (TimeoutError, socket.timeout):
+            raise WitnessTransportError("WITNESS_TIMEOUT", retryable=True) from None
+        except OSError:
+            raise WitnessTransportError("WITNESS_NETWORK_ERROR", retryable=True) from None
         finally:
             close = getattr(response, "close", None)
             if callable(close):
