@@ -77,20 +77,23 @@ Zasada wykonania: punkt po punkcie, bez przeskakiwania warunków akceptacji. Zak
 
 ## Etap 3 — adaptery źródeł wiedzy
 
-- [ ] Adapter New-Math-Engine z kontrolą wersji i artefaktów.
-- [ ] Adapter TRS z typowaniem wyników skończonych, numerycznych i warunkowych.
-- [ ] Adapter taksonomii matematyki z jawnym rozróżnieniem MSC/autorskich poziomów.
-- [ ] Testy kontraktowe, fixtures i symulacje awarii/offline.
+- [x] Katalog adapterów matematycznych oparty na katalogu użytkownika oraz wersjonowany JSON Schema manifestu narzędzia; to dokumentacja/kontrakt, nie działający importer.
+- [ ] Walidator manifestu źródła i wykonania: owner/repo, fork/upstream, commit/blob SHA, licencja, wersje, środowisko i format artefaktu.
+- [ ] Adapter New-Math-Engine z kontrolą wersji, manifestów celów, certyfikatów i replay.
+- [ ] Adapter TRS/Problemy-milenijne z typowaniem wyników skończonych, numerycznych, warunkowych, kontrprzykładów i problemów otwartych.
+- [ ] Adapter taksonomii Matematyka/MSC2020 z jawnym rozróżnieniem kodów MSC i poziomów autorskich.
+- [ ] Importer datasetów/benchmarków z provenance, splitami, licencją i deduplikacją; dataset nie podnosi statusu dowodu.
+- [ ] Testy kontraktowe, fixtures i symulacje awarii/offline, błędnych hashy, brakujących artefaktów i path traversal.
 - [ ] Brak automatycznej promocji statusu przy niepełnym artefakcie.
 
 ## Etap 4 — Proof Core
 
-- [ ] Port weryfikatora formalnego i kontrakty backendów.
-- [ ] Izolacja procesu, limity CPU/pamięci/czasu i sandbox wejść.
-- [ ] Adapter Lean.
-- [ ] Adapter Rocq/Coq.
+- [ ] Wspólny kontrakt FormalProofArtifact i port weryfikatora formalnego.
+- [ ] Izolacja procesu, limity CPU/pamięci/czasu, allowlist wejść i sandbox.
+- [ ] Adapter Lean 4 + przypięty Mathlib4/toolchain; akceptacja wyłącznie po kernel replay.
+- [ ] Adapter Rocq + MathComp jako niezależny backend, osobny toolchain i testy kontraktowe.
 - [ ] Niezależne replay i weryfikacja skrótów artefaktów.
-- [ ] Testy soundness granic adaptera i negatywne fixtures.
+- [ ] Testy soundness granic adaptera, negatywne fixtures i dowód, że generator nie może sam zatwierdzić wyniku.
 
 ## Etap 5 — Discovery i Adversarial Research
 
