@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 import hashlib
+import ipaddress
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import re
@@ -118,7 +118,10 @@ def _create_local_tls_certificate(directory: Path) -> tuple[Path, Path, ssl.SSLC
         .not_valid_after(current + timedelta(days=30))
         .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
         .add_extension(
-            x509.SubjectAlternativeName([x509.DNSName("localhost")]),
+            x509.SubjectAlternativeName([
+                x509.DNSName("localhost"),
+                x509.IPAddress(ipaddress.ip_address("127.0.0.1")),
+            ]),
             critical=False,
         )
         .add_extension(
@@ -306,7 +309,7 @@ class LocalWitnessServer:
 
     @property
     def url(self) -> str:
-        return f"https://localhost:{self.httpd.server_address[1]}/api/v1/checkpoints"
+        return f"https://127.0.0.1:{self.httpd.server_address[1]}/api/v1/checkpoints"
 
     def close(self) -> None:
         self.httpd.shutdown()
@@ -353,7 +356,7 @@ class LocalWitnessHttpsE2ETests(unittest.TestCase):
                 transport = HttpTransparencyWitness(
                     witness.url,
                     witness_id=WITNESS_ID,
-                    allowed_hosts=("localhost",),
+                    allowed_hosts=("127.0.0.1",),
                     ssl_context=client_context,
                 )
                 database_path = directory / "witness-outbox.sqlite3"
