@@ -44,19 +44,19 @@ Zasada wykonania: punkt po punkcie, bez przeskakiwania warunków akceptacji. Zak
 - [x] 1.10b4 Kanoniczny eksport audit JSON i niezależna weryfikacja poza bazą.
 - [x] 1.10b5 Testy modyfikacji hashy, usunięcia wpisu, braku linku, replay i spójności adapterów.
 - [ ] 1.10c Zewnętrzny root anchoring/transparency log, replay registry i rotacja kluczy.
-  - [x] Kanoniczny root checkpoint: pozycja ledgeru, root/head hash, poprzedni anchor, key id, UTC timestamp i podpis Ed25519; hash checkpointu ma domenową separację.
-  - [x] Port aplikacyjny `AnchorRepository`, usługa `TransparencyAnchoringService` i deterministyczny adapter offline/in-memory.
-  - [x] Trwały adapter SQLite: WAL, transakcyjny append, append-only guards, unikalny checkpoint hash, walidacja całego łańcucha po reopen.
-  - [x] Anti-replay: dokładny retry jest idempotentny; konflikt sekwencji, luka, poprzedni-root mismatch i regresja ledgeru są odrzucane.
-  - [x] Podstawowy lifecycle kluczy ACTIVE/RETIRED/REVOKED; historyczne podpisy RETIRED są weryfikowane tylko do czasu wycofania, REVOKED działa fail-closed.
-  - [x] Jawna aktywacja klucza odzyskiwania po revokacji, wyłącznie przy braku aktywnego klucza i po czasie wszystkich zdarzeń lifecycle; testy warunków odmowy i podpisu nowym kluczem.
-  - [x] Weryfikacja domenowa wymaga monotonicznej `ledger_sequence` w łańcuchu checkpointów.
-  - [x] Testy checkpointów i SQLite: 44 metody testowe obejmujące podpisy, anti-replay, key lifecycle/recovery, SQLite, błędy i współbieżność. Snapshot `cf748777d6054a74bfffc1743c39f6fb014debd4` przechodził 252/252 i 100% coverage (2 029 instrukcji, 768 gałęzi) przed ostatnim hardeningiem.
-  - [ ] Zewnętrzny adapter dostawcy HTTP/transparency log: publikacja, receipt verification, bounded retry, timeout, offline outbox i idempotency key.
-  - [ ] Niezależni witnesses/gossip, proof of inclusion/consistency oraz wykrywanie rollbacku lokalnego root przez zewnętrzny punkt odniesienia.
+  - [x] Kanoniczny `RootCheckpoint`: pozycja ledgeru, root/head hash, poprzedni anchor, key id, UTC timestamp i podpis Ed25519; hash checkpointu ma domenową separację.
+  - [x] Port `AnchorRepository`, usługa `TransparencyAnchoringService`, adapter offline/in-memory i trwały SQLite anchor registry z anti-replay, append-only guards oraz rewalidacją całego łańcucha po reopen.
+  - [x] Lifecycle kluczy ACTIVE/RETIRED/REVOKED, weryfikacja podpisów historycznych przed retired_at, fail-closed po revokacji i jawne `activate_recovery_key`; domenowa weryfikacja wymusza monotoniczną `ledger_sequence`.
+  - [x] `WitnessReceipt` podpisany Ed25519, przypięty `WitnessTrustRegistry`, RFC 9162 Merkle inclusion i consistency proof oraz kontrola względem lokalnie przypiętego poprzedniego tree head.
+  - [x] Port `TransparencyWitness`, `WitnessPublicationService` i generic `HttpTransparencyWitness`: HTTPS-only, exact-host allowlist, brak redirectów, bounded timeout/response, strict UTF-8/JSON, odmowa duplicate keys i sanitized transport errors.
+  - [x] Trwały SQLite witness outbox v2: migracja v1→v2 z backfill checkpointów, receipts i tree-head history; stable idempotency key; single-flight per witness; FIFO bez przeskakiwania retry; lease recovery, ograniczony backoff i ręczne `retry_failed`.
+  - [x] Serwis weryfikuje pełną receipt history przed kolejną wysyłką i wymaga ciągłego łańcucha anchorów; błędy lokalnej historii, błędny checkpoint order, transport i receipt mają osobne stany/kody błędów.
+  - [x] Testy obszaru witness: 44 metody (18 Merkle/receipt, 12 HTTP, 14 publication/outbox), w tym migracja v1→v2, rollback, single-flight, FIFO retry, idempotency i ręczne wznowienie. Testy są zapisane na `main`, ale nie zostały uruchomione pełnym runnerem na aktualnym HEAD.
+  - [ ] Podłączyć rzeczywisty, niezależny endpoint transparency witness; ustalić wersjonowany protokół dostawcy i uzyskać prawdziwy podpisany receipt E2E.
+  - [ ] Niezależni witnesses/gossip/quorum i porównywanie tree heads między operatorami w celu wykrywania split-view/equivocation.
   - [ ] Re-anchor po kompromitacji: odzyskanie ostatniego korzenia z niezależnego świadka i rozpoczęcie nowej epoki; sama aktywacja recovery key nie przywraca wiarygodności historii podpisanej kluczem REVOKED.
-  - [ ] Standby/backup signing keys, trusted timestamp i integracja HSM/KMS; testy rotacji/revokacji z zewnętrznym witness.
-  - [ ] Ponownie uruchomić `sh scripts/verify.sh` na aktualnym `main` (254 metody testowe) po ostatnich poprawkach; historyczny wynik 252/252 nie zamyka tej bramki.
+  - [ ] Trusted timestamp, standby/backup signing keys, HSM/KMS oraz przetestowana procedura incident recovery.
+  - [ ] Uruchomić `sh scripts/verify.sh` na aktualnym `main` (298 metod testowych); dopiero po PASS uzupełnić odbiór i pokrycie.
 
 - [x] 1.11a Dozwolone statusy początkowe OPEN / BLOCKED / CONDITIONAL.
 - [x] 1.11b Jawny graf przejść statusów, bez dowolnych skoków i regresji.
