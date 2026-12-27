@@ -20,12 +20,23 @@ from aletheia.infrastructure.sqlite_transparency import (
     AnchorSchemaVersionError,
     SQLiteAnchorRepository,
 )
+from aletheia.infrastructure.sqlite_witness_outbox import (
+    SQLiteWitnessOutbox,
+    WitnessOutboxClosed,
+    WitnessOutboxConflict,
+    WitnessOutboxError,
+    WitnessOutboxLeaseError,
+    WitnessOutboxSchemaError,
+    WitnessOutboxTreeHeadConflict,
+)
+from aletheia.infrastructure.witness_http import HttpTransparencyWitness
 
 __all__ = [
     "AnchorRegistryIntegrityError",
     "AnchorRepositoryClosed",
     "AnchorSchemaVersionError",
     "CorruptLedgerError",
+    "HttpTransparencyWitness",
     "InMemoryEvidenceRepository",
     "InvalidMigrationBackup",
     "MigrationBackupError",
@@ -33,7 +44,14 @@ __all__ = [
     "RepositoryClosed",
     "SQLiteAnchorRepository",
     "SQLiteEvidenceRepository",
+    "SQLiteWitnessOutbox",
     "SchemaVersionError",
+    "WitnessOutboxClosed",
+    "WitnessOutboxConflict",
+    "WitnessOutboxError",
+    "WitnessOutboxLeaseError",
+    "WitnessOutboxSchemaError",
+    "WitnessOutboxTreeHeadConflict",
     "inspect_pre_migration_backup",
     "restore_pre_migration_backup",
 ]
