@@ -60,7 +60,7 @@ Zasada wykonania: punkt po punkcie, bez przeskakiwania warunków akceptacji. Zak
   - [x] Dodano minimalny workflow `.github/workflows/verify.yml` jako ręczny fallback (`workflow_dispatch`), ze standardowym runnerem, uprawnieniami `contents: read`, bez sekretów i zewnętrznych akcji; workflow nie jest używany do automatycznego ani krytycznego odbioru.
   - [ ] GitHub Actions nie działa w tym repozytorium: runy `52148012344`, `52148409769`, `52148767802` i retry drugiego joba kończyły się przed pierwszym krokiem z `runner_id=0`, pustą nazwą runnera i `steps=[]`; brak logów wykonawcy. Nie traktować Actions jako bramki ani nie generować kolejnych pustych runów.
   - [x] Hardening aplikacyjny: wymagany keyring podpisów ledgeru, walidacja całej historii checkpointów, izolacja od proxy środowiskowych, TLS 1.2+, FIFO według rowid oraz osobna klasyfikacja uszkodzenia lokalnego receipt history.
-  - [ ] Uruchomi lokalnie `sh scripts/verify.sh` na aktualnym `main` (342 metody testowe), naprawić błędy i uzyskać 100% statement/branch coverage; do czasu rzeczywistego uruchomienia wynik pozostaje nieznany.
+  - [ ] Uruchomić lokalnie `sh scripts/verify.sh` na aktualnym `main` (342 metody testowe), naprawić błędy i uzyskać 100% statement/branch coverage; do czasu rzeczywistego uruchomienia wynik pozostaje nieznany.
 
 - [x] 1.11a Dozwolone statusy początkowe OPEN / BLOCKED / CONDITIONAL.
 - [x] 1.11b Jawny graf przejść statusów, bez dowolnych skoków i regresji.
@@ -86,7 +86,7 @@ Zasada wykonania: punkt po punkcie, bez przeskakiwania warunków akceptacji. Zak
 - [x] 34 metody testowe manifestu (w tym test pliku JSON Schema i negatywne fixtures) zapisane; nieuruchomione na bieżącym HEAD.
 - [ ] Uruchomić testy manifestu i pełny runner na aktualnym checkoutcie; potwierdzić zgodność walidatora z JSON Schema 2020-12.
 - [ ] Zbudować warstwę aplikacyjną rejestracji manifestu w Evidence Ledger oraz adapter NME manifest/replay; brak automatycznej promocji statusu.
-- [ ] Walidator manifestu źródła i wykonania: owner/repo, fork/upstream, commit/blob SHA, licencja, wersje, środowisko i format artefaktu.
+- [ ] Zintegrować walidator z importerem źródeł i artefaktów: rzeczywisty snapshot checkout, weryfikacja commit/blob SHA, licencja, runtime i build fingerprint.
 - [ ] Adapter New-Math-Engine z kontrolą wersji, manifestów celów, certyfikatów i replay.
 - [ ] Adapter TRS/Problemy-milenijne z typowaniem wyników skończonych, numerycznych, warunkowych, kontrprzykładów i problemów otwartych.
 - [ ] Adapter taksonomii Matematyka/MSC2020 z jawnym rozróżnieniem kodów MSC i poziomów autorskich.
