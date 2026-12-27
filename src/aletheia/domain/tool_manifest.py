@@ -83,7 +83,12 @@ def _check_tree(value: Any, path: str = "$", depth: int = 0) -> None:
             _fail(path, "MAX_ITEMS", f"array exceeds {MAX_ARRAY_ITEMS} items")
         for index, child in enumerate(value):
             _check_tree(child, f"{path}[{index}]", depth + 1)
-    elif value is None or type(value) in (str, int, float, bool):
+    elif isinstance(value, str):
+        try:
+            value.encode("utf-8", errors="strict")
+        except UnicodeEncodeError as exc:
+            raise ManifestValidationError(path, "INVALID_UNICODE", "strings must contain valid Unicode scalar values") from exc
+    elif value is None or type(value) in (int, float, bool):
         return
     else:
         _fail(path, "INVALID_JSON_VALUE", f"unsupported value type {type(value).__name__}")
@@ -169,6 +174,8 @@ def _array_of_strings(value: Any, path: str, *, maximum_items: int = MAX_ARRAY_I
 
 def _https_uri(value: Any, path: str) -> str:
     uri = _string(value, path, minimum=8, maximum=2048)
+    if any(ord(character) <= 0x20 or ord(character) == 0x7F or character == "\\" for character in uri):
+        _fail(path, "INVALID_URI_CHARACTER", "URI contains whitespace, control characters, or backslashes")
     try:
         parsed = urlsplit(uri)
         port = parsed.port
@@ -243,12 +250,13 @@ def _validate_source(value: Any) -> None:
     uri = _https_uri(source["repository_url"], f"{path}.repository_url")
     owner = _string(source["owner"], f"{path}.owner", minimum=1, maximum=100)
     repository = _string(source["repository"], f"{path}.repository", minimum=1, maximum=100)
-    _enum(source["origin"], f"{path}.origin", SOURCE_ORIGINS)
+    origin = _enum(source["origin"], f"{path}.origin", SOURCE_ORIGINS)
     _string(source["ref"], f"{path}.ref", minimum=1, maximum=256)
-    if "upstream_url" in source:
-        upstream = source["upstream_url"]
-        if upstream is not None:
-            _https_uri(upstream, f"{path}.upstream_url")
+    upstream = source.get("upstream_url")
+    if upstream is not None:
+        _https_uri(upstream, f"{path}.upstream_url")
+    if origin in {"fork", "mirror"} and upstream is None:
+        _fail(f"{path}.upstream_url", "UPSTREAM_REQUIRED", "fork and mirror sources require an explicit upstream URL")
     if "commit_sha" in source:
         _string(source["commit_sha"], f"{path}.commit_sha", maximum=64, pattern=_GIT_SHA, nullable=True)
     artifact = _artifact_path(source.get("artifact_path"), f"{path}.artifact_path")
@@ -289,10 +297,12 @@ def _validate_capabilities(value: Any) -> None:
     artifacts = capabilities["output_artifacts"]
     if not isinstance(artifacts, list) or len(artifacts) > MAX_ARRAY_ITEMS:
         _fail(f"{path}.output_artifacts", "TYPE_ARRAY", "output_artifacts must be a bounded array")
-    if len(set(artifacts)) != len(artifacts):
-        _fail(f"{path}.output_artifacts", "DUPLICATE_ITEM", "output_artifacts values must be unique")
+    seen_artifacts: set[str] = set()
     for index, artifact in enumerate(artifacts):
-        _enum(artifact, f"{path}.output_artifacts[{index}]", OUTPUT_ARTIFACTS)
+        normalized_artifact = _enum(artifact, f"{path}.output_artifacts[{index}]", OUTPUT_ARTIFACTS)
+        if normalized_artifact in seen_artifacts:
+            _fail(f"{path}.output_artifacts[{index}]", "DUPLICATE_ITEM", "output_artifacts values must be unique")
+        seen_artifacts.add(normalized_artifact)
     if "supports_deterministic_replay" in capabilities:
         _boolean(capabilities["supports_deterministic_replay"], f"{path}.supports_deterministic_replay")
     if "requires_network" in capabilities:
@@ -376,7 +386,7 @@ def _validate_licensing(value: Any) -> None:
         required=frozenset({"spdx_expression", "redistribution_reviewed"}),
         allowed=frozenset({"spdx_expression", "license_evidence_url", "redistribution_reviewed"}),
     )
-    spdx = _string(licensing["spdx_expression"], f"{path}.spdx_expression", maximum=128, nullable=True)
+    spdx = _string(licensing["spdx_expression"], f"{path}.spdx_expression", minimum=1, maximum=128, nullable=True)
     evidence = licensing.get("license_evidence_url")
     if evidence is not None:
         _https_uri(evidence, f"{path}.license_evidence_url")
