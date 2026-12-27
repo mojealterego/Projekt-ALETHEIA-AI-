@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 import hashlib
 import hmac
 import json
+import re
 from types import MappingProxyType
 from typing import Any, Mapping
 
@@ -22,6 +23,8 @@ WITNESS_RECEIPT_VERSION = 1
 MERKLE_EMPTY_ROOT = hashlib.sha256(b"").hexdigest()
 MAX_MERKLE_TREE_SIZE = (1 << 63) - 1
 MAX_MERKLE_PROOF_NODES = 64
+_HASH_PATTERN = re.compile(r"^[0-9a-f]{64}$")
+_SIGNATURE_PATTERN = re.compile(r"^[0-9a-f]{128}$")
 _HASH_PREFIX_LEAF = b"\x00"
 _HASH_PREFIX_NODE = b"\x01"
 
@@ -53,14 +56,8 @@ def _required_text(value: str, field: str) -> str:
 
 
 def _hash_hex(value: str, field: str) -> str:
-    if not isinstance(value, str) or len(value) != 64:
-        raise ValueError(f"{field} must be a SHA-256 hex digest")
-    try:
-        bytes.fromhex(value)
-    except ValueError as exc:
-        raise ValueError(f"{field} must be a SHA-256 hex digest") from exc
-    if value.lower() != value:
-        raise ValueError(f"{field} must use lowercase hexadecimal")
+    if not isinstance(value, str) or _HASH_PATTERN.fullmatch(value) is None:
+        raise ValueError(f"{field} must be a lowercase SHA-256 hex digest")
     return value
 
 
@@ -295,14 +292,8 @@ class WitnessReceipt:
                 raise ValueError("equal tree sizes require identical roots and an empty consistency path")
         elif not self.consistency_path:
             raise ValueError("a growing witness tree requires a consistency proof")
-        if not isinstance(self.signature, str) or len(self.signature) != 128:
-            raise ValueError("signature must be a 128-character Ed25519 signature")
-        try:
-            bytes.fromhex(self.signature)
-        except ValueError as exc:
-            raise ValueError("signature must be hexadecimal") from exc
-        if self.signature.lower() != self.signature:
-            raise ValueError("signature must use lowercase hexadecimal")
+        if not isinstance(self.signature, str) or _SIGNATURE_PATTERN.fullmatch(self.signature) is None:
+            raise ValueError("signature must be a 128-character lowercase Ed25519 signature")
 
     def signing_payload(self) -> dict[str, Any]:
         return {
