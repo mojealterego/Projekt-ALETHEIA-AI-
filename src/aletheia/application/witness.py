@@ -7,7 +7,12 @@ import hashlib
 import re
 from typing import Protocol
 
-from aletheia.domain.transparency import GENESIS_ANCHOR_HASH, RootCheckpoint
+from aletheia.domain.transparency import (
+    AnchorKeyring,
+    GENESIS_ANCHOR_HASH,
+    RootCheckpoint,
+    verify_root_chain,
+)
 from aletheia.domain.witness import (
     MERKLE_EMPTY_ROOT,
     WitnessReceipt,
@@ -36,6 +41,10 @@ class WitnessCheckpointOrderError(RuntimeError):
 
 class WitnessOutboxIntegrityError(RuntimeError):
     """The durable witness outbox is inconsistent or no longer safe to use."""
+
+
+class WitnessCheckpointIntegrityError(RuntimeError):
+    """A checkpoint is not signed by the configured trusted ledger keyring or chain."""
 
 
 class WitnessPublicationState(StrEnum):
@@ -144,6 +153,7 @@ class WitnessPublicationService:
         outbox: WitnessOutbox,
         transport: TransparencyWitness,
         trust_registry: WitnessTrustRegistry,
+        checkpoint_keyring: AnchorKeyring,
     ) -> None:
         required_outbox = (
             "enqueue",
@@ -161,9 +171,27 @@ class WitnessPublicationService:
             raise TypeError("transport does not implement the transparency witness contract")
         if not isinstance(trust_registry, WitnessTrustRegistry):
             raise TypeError("trust_registry must be a WitnessTrustRegistry")
+        if not isinstance(checkpoint_keyring, AnchorKeyring):
+            raise TypeError("checkpoint_keyring must be an AnchorKeyring")
         self._outbox = outbox
         self._transport = transport
         self._trust_registry = trust_registry
+        self._checkpoint_keyring = checkpoint_keyring
+
+    def _verify_checkpoint_signature(self, checkpoint: RootCheckpoint) -> None:
+        try:
+            if not checkpoint.verify(self._checkpoint_keyring):
+                raise WitnessCheckpointIntegrityError("root checkpoint signature is invalid")
+        except WitnessCheckpointIntegrityError:
+            raise
+        except (TypeError, ValueError, RuntimeError) as exc:
+            raise WitnessCheckpointIntegrityError("root checkpoint signing key is not trusted") from exc
+
+    def _verify_checkpoint_chain(self, checkpoints: tuple[RootCheckpoint, ...]) -> None:
+        try:
+            verify_root_chain(checkpoints, self._checkpoint_keyring)
+        except (TypeError, ValueError, RuntimeError) as exc:
+            raise WitnessCheckpointIntegrityError("root checkpoint chain failed verification") from exc
 
     @staticmethod
     def idempotency_key(witness_id: str, checkpoint: RootCheckpoint) -> str:
@@ -187,6 +215,7 @@ class WitnessPublicationService:
         created_at: datetime,
     ) -> str:
         key = self.idempotency_key(witness_id, checkpoint)
+        self._verify_checkpoint_signature(checkpoint)
         timestamp = self._normalize_time(created_at, "created_at")
         self._outbox.enqueue(witness_id.strip(), checkpoint, key, timestamp)
         return key
@@ -314,6 +343,10 @@ class WitnessPublicationService:
                         "the first witnessed checkpoint must be the ledger genesis root"
                     )
 
+            self._verify_checkpoint_chain(
+                tuple(head.checkpoint for head in history) + (item.checkpoint,)
+            )
+
             receipt = self._transport.submit(
                 item.checkpoint,
                 idempotency_key=item.idempotency_key,
@@ -338,6 +371,15 @@ class WitnessPublicationService:
                 idempotency_key=item.idempotency_key,
                 attempts=item.attempts,
                 receipt=receipt,
+            )
+        except WitnessCheckpointIntegrityError:
+            self._outbox.mark_failed(item, "INVALID_ROOT_CHECKPOINT", normalized_time)
+            return WitnessPublicationResult(
+                WitnessPublicationState.FAILED,
+                witness_id=normalized_witness,
+                idempotency_key=item.idempotency_key,
+                attempts=item.attempts,
+                error_code="INVALID_ROOT_CHECKPOINT",
             )
         except WitnessCheckpointOrderError:
             self._outbox.mark_failed(item, "CHECKPOINT_CHAIN_CONFLICT", normalized_time)
