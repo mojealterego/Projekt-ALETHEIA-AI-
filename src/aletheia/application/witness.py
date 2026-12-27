@@ -43,6 +43,7 @@ class WitnessTreeHead:
     tree_size: int
     root_hash: str
     updated_at: datetime
+    checkpoint: RootCheckpoint
     receipt: WitnessReceipt
 
 
@@ -79,6 +80,9 @@ class WitnessOutbox(Protocol):
     def get_tree_head(self, witness_id: str) -> WitnessTreeHead | None:
         raise NotImplementedError  # pragma: no cover - structural Protocol method
 
+    def list_tree_heads(self, witness_id: str) -> tuple[WitnessTreeHead, ...]:
+        raise NotImplementedError  # pragma: no cover - structural Protocol method
+
     def claim_next(
         self,
         witness_id: str,
@@ -100,10 +104,11 @@ class WitnessOutbox(Protocol):
         item: WitnessOutboxItem,
         next_attempt_at: datetime,
         error_code: str,
+        updated_at: datetime,
     ) -> None:
         raise NotImplementedError  # pragma: no cover - structural Protocol method
 
-    def mark_failed(self, item: WitnessOutboxItem, error_code: str) -> None:
+    def mark_failed(self, item: WitnessOutboxItem, error_code: str, failed_at: datetime) -> None:
         raise NotImplementedError  # pragma: no cover - structural Protocol method
 
 
@@ -132,6 +137,7 @@ class WitnessPublicationService:
         required_outbox = (
             "enqueue",
             "get_tree_head",
+            "list_tree_heads",
             "claim_next",
             "mark_delivered",
             "schedule_retry",
@@ -238,10 +244,33 @@ class WitnessPublicationService:
         if item is None:
             return WitnessPublicationResult(WitnessPublicationState.IDLE, witness_id=normalized_witness)
 
-        previous_head = self._outbox.get_tree_head(normalized_witness)
-        previous_size = 0 if previous_head is None else previous_head.tree_size
-        previous_root = MERKLE_EMPTY_ROOT if previous_head is None else previous_head.root_hash
         try:
+            history = self._outbox.list_tree_heads(normalized_witness)
+            previous_size = 0
+            previous_root = MERKLE_EMPTY_ROOT
+            for historical_head in history:
+                if historical_head.witness_id != normalized_witness:
+                    raise WitnessReceiptError("stored witness history identity mismatch")
+                if historical_head.tree_size <= previous_size:
+                    raise WitnessReceiptError("stored witness tree size is not strictly increasing")
+                if historical_head.checkpoint.checkpoint_hash != historical_head.receipt.checkpoint_hash:
+                    raise WitnessReceiptError("stored witness receipt checkpoint mismatch")
+                historical_head.receipt.verify(
+                    historical_head.checkpoint,
+                    self._trust_registry,
+                    known_tree_size=previous_size,
+                    known_tree_root_hash=previous_root,
+                )
+                previous_size = historical_head.tree_size
+                previous_root = historical_head.root_hash
+
+            latest = self._outbox.get_tree_head(normalized_witness)
+            if history:
+                if latest != history[-1]:
+                    raise WitnessReceiptError("stored witness tree head differs from delivered receipt history")
+            elif latest is not None:
+                raise WitnessReceiptError("stored witness tree head exists without delivered receipt history")
+
             receipt = self._transport.submit(
                 item.checkpoint,
                 idempotency_key=item.idempotency_key,
@@ -269,7 +298,7 @@ class WitnessPublicationService:
             )
         except WitnessTransportError as exc:
             if not exc.retryable or item.attempts >= max_attempts:
-                self._outbox.mark_failed(item, exc.code)
+                self._outbox.mark_failed(item, exc.code, normalized_time)
                 return WitnessPublicationResult(
                     WitnessPublicationState.FAILED,
                     witness_id=normalized_witness,
@@ -279,7 +308,7 @@ class WitnessPublicationService:
                 )
             delay = min(base_delay_seconds * (2 ** min(item.attempts - 1, 16)), max_delay_seconds)
             next_attempt = normalized_time + timedelta(seconds=delay)
-            self._outbox.schedule_retry(item, next_attempt, exc.code)
+            self._outbox.schedule_retry(item, next_attempt, exc.code, normalized_time)
             return WitnessPublicationResult(
                 WitnessPublicationState.RETRY_SCHEDULED,
                 witness_id=normalized_witness,
@@ -288,8 +317,8 @@ class WitnessPublicationService:
                 error_code=exc.code,
                 next_attempt_at=next_attempt,
             )
-        except WitnessReceiptError:
-            self._outbox.mark_failed(item, "INVALID_RECEIPT")
+        except (WitnessReceiptError, ValueError, TypeError):
+            self._outbox.mark_failed(item, "INVALID_RECEIPT", normalized_time)
             return WitnessPublicationResult(
                 WitnessPublicationState.FAILED,
                 witness_id=normalized_witness,
