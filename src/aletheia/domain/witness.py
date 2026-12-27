@@ -187,6 +187,9 @@ def verify_merkle_consistency(
     if second_tree_size == 0 or not path:
         return False
 
+    if (first_tree_size & (first_tree_size - 1)) == 0:
+        path.insert(0, first_root)
+
     fn = first_tree_size - 1
     sn = second_tree_size - 1
     if (fn & 1) == 1:
