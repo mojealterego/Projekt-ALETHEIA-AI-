@@ -57,7 +57,9 @@ Zasada wykonania: punkt po punkcie, bez przeskakiwania warunków akceptacji. Zak
   - [ ] Re-anchor po kompromitacji: odzyskanie ostatniego korzenia z niezależnego świadka i rozpoczęcie nowej epoki; sama aktywacja recovery key nie przywraca wiarygodności historii podpisanej kluczem REVOKED.
   - [ ] Trusted timestamp, standby/backup signing keys, HSM/KMS oraz przetestowana procedura incident recovery.
   - [x] Testy obszaru witness: 49 metod (18 Merkle/receipt, 12 HTTP, 16 publication/outbox, 3 lokalny HTTPS E2E), w tym migracja v1→v2, rollback, single-flight z dwóch niezależnych połączeń, FIFO retry, chain-gap rejection, idempotency, restart procesu i utrata odpowiedzi po append. Testy są zapisane na `main`, ale nie zostały uruchomione pełnym runnerem na aktualnym HEAD.
-  - [ ] Uruchomić `sh scripts/verify.sh` na aktualnym `main` (303 metody testowe); dopiero po PASS uzupełnić odbiór i pokrycie.
+  - [x] Dodano darmowy workflow GitHub Actions na standardowym runnerze publicznego repozytorium: `.github/workflows/verify.yml`, uprawnienia `contents: read`, bez sekretów, większych runnerów i zewnętrznych akcji.
+  - [ ] Przydzielenie runnera GitHub Actions: run `52148012344` (ubuntu-24.04) oraz `52148409769` (ubuntu-latest, attempt 1 i retry) kończyły się przed pierwszym krokiem; API raportuje `runner_id=0`, pustą nazwę i `steps=[]`. Logi runnera nie zostały udostępnione. To blokada infrastruktury Actions, nie wynik testów kodu.
+  - [ ] Po przywróceniu przydziału standardowego runnera wykonać `sh scripts/verify.sh` na aktualnym `main` (303 metody testowe); dopiero po PASS uzupełnić odbiór i pokrycie.
 
 - [x] 1.11a Dozwolone statusy początkowe OPEN / BLOCKED / CONDITIONAL.
 - [x] 1.11b Jawny graf przejść statusów, bez dowolnych skoków i regresji.
