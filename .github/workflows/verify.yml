@@ -1,0 +1,50 @@
+name: ALETHEIA verification
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aletheia-verify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Full local verification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Fetch exact triggering commit
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          git init .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --no-tags --depth=1 origin "${GITHUB_SHA}"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "${GITHUB_SHA}"
+
+      - name: Create isolated Python environment
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 --version
+          python3 -m venv "${RUNNER_TEMP}/aletheia-venv"
+          "${RUNNER_TEMP}/aletheia-venv/bin/python" -m pip install \
+            --disable-pip-version-check \
+            --no-cache-dir \
+            '.[dev]'
+
+      - name: Run compile, unit, integration and 100% branch coverage gate
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          export PATH="${RUNNER_TEMP}/aletheia-venv/bin:${PATH}"
+          sh scripts/verify.sh
