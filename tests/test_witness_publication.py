@@ -1,0 +1,347 @@
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+import hashlib
+from pathlib import Path
+import tempfile
+import unittest
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from aletheia.application.witness import (
+    WitnessPublicationService,
+    WitnessPublicationState,
+    WitnessTransportError,
+)
+from aletheia.domain.transparency import (
+    AnchorKey,
+    AnchorKeyStatus,
+    AnchorKeyring,
+    GENESIS_ANCHOR_HASH,
+    RootCheckpoint,
+)
+from aletheia.domain.witness import (
+    MERKLE_EMPTY_ROOT,
+    WitnessReceipt,
+    WitnessTrustRegistry,
+)
+from aletheia.infrastructure.sqlite_witness_outbox import (
+    SQLiteWitnessOutbox,
+    WitnessOutboxConflict,
+    WitnessOutboxLeaseError,
+)
+
+
+NOW = datetime(2026, 12, 27, 12, 0, tzinfo=timezone.utc)
+WITNESS_ID = "witness-one"
+LEDGER_PRIVATE = bytes(range(1, 33))
+WITNESS_PRIVATE = bytes(range(33, 65))
+
+
+def raw_public_key(private_key: bytes) -> bytes:
+    return Ed25519PrivateKey.from_private_bytes(private_key).public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+
+
+def leaf_hash(data: bytes) -> bytes:
+    return hashlib.sha256(b"\x00" + data).digest()
+
+
+def node_hash(left: bytes, right: bytes) -> bytes:
+    return hashlib.sha256(b"\x01" + left + right).digest()
+
+
+def largest_power_of_two_less_than(value: int) -> int:
+    return 1 << ((value - 1).bit_length() - 1)
+
+
+def merkle_hash(entries: list[bytes]) -> bytes:
+    if not entries:
+        return hashlib.sha256(b"").digest()
+    if len(entries) == 1:
+        return leaf_hash(entries[0])
+    split = largest_power_of_two_less_than(len(entries))
+    return node_hash(merkle_hash(entries[:split]), merkle_hash(entries[split:]))
+
+
+def inclusion_path(entries: list[bytes], index: int) -> tuple[str, ...]:
+    if len(entries) == 1:
+        return ()
+    split = largest_power_of_two_less_than(len(entries))
+    if index < split:
+        return inclusion_path(entries[:split], index) + (merkle_hash(entries[split:]).hex(),)
+    return inclusion_path(entries[split:], index - split) + (merkle_hash(entries[:split]).hex(),)
+
+
+def consistency_path(old_size: int, entries: list[bytes], complete: bool = True) -> tuple[str, ...]:
+    new_size = len(entries)
+    if old_size == 0 or old_size == new_size:
+        return ()
+    split = largest_power_of_two_less_than(new_size)
+    if old_size <= split:
+        return consistency_path(old_size, entries[:split], complete) + (merkle_hash(entries[split:]).hex(),)
+    return consistency_path(old_size - split, entries[split:], False) + (merkle_hash(entries[:split]).hex(),)
+
+
+def make_checkpoint(sequence: int) -> RootCheckpoint:
+    return RootCheckpoint.issue(
+        anchor_sequence=sequence,
+        ledger_sequence=sequence,
+        ledger_root_hash=hashlib.sha256(f"ledger-root-{sequence}".encode()).hexdigest(),
+        ledger_head_hash=hashlib.sha256(f"ledger-head-{sequence}".encode()).hexdigest(),
+        previous_anchor_hash=GENESIS_ANCHOR_HASH if sequence == 1 else "f" * 64,
+        key_id="ledger-key",
+        issued_at=NOW + timedelta(seconds=sequence),
+        signing_private_key=LEDGER_PRIVATE,
+    )
+
+
+def make_receipt(
+    checkpoint: RootCheckpoint,
+    witness_entries: list[bytes],
+    previous_entries: list[bytes],
+    *,
+    issued_at: datetime | None = None,
+) -> WitnessReceipt:
+    all_entries = witness_entries + [bytes.fromhex(checkpoint.checkpoint_hash)]
+    index = len(witness_entries)
+    return WitnessReceipt.issue(
+        witness_id=WITNESS_ID,
+        checkpoint_hash=checkpoint.checkpoint_hash,
+        tree_size=len(all_entries),
+        leaf_index=index,
+        tree_root_hash=merkle_hash(all_entries).hex(),
+        issued_at=issued_at or NOW + timedelta(seconds=checkpoint.anchor_sequence + 10),
+        key_id="witness-key",
+        inclusion_path=inclusion_path(all_entries, index),
+        previous_tree_size=len(previous_entries),
+        previous_tree_root_hash=merkle_hash(previous_entries).hex() if previous_entries else MERKLE_EMPTY_ROOT,
+        consistency_path=consistency_path(len(previous_entries), all_entries),
+        signing_private_key=WITNESS_PRIVATE,
+    )
+
+
+class FakeWitnessTransport:
+    def __init__(self, outcomes: list[object]) -> None:
+        self.outcomes = list(outcomes)
+        self.calls: list[dict[str, object]] = []
+
+    def submit(
+        self,
+        checkpoint: RootCheckpoint,
+        *,
+        idempotency_key: str,
+        previous_tree_size: int,
+        previous_tree_root_hash: str,
+        timeout_seconds: float,
+    ) -> WitnessReceipt:
+        self.calls.append(
+            {
+                "checkpoint_hash": checkpoint.checkpoint_hash,
+                "idempotency_key": idempotency_key,
+                "previous_tree_size": previous_tree_size,
+                "previous_tree_root_hash": previous_tree_root_hash,
+                "timeout_seconds": timeout_seconds,
+            }
+        )
+        outcome = self.outcomes.pop(0)
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return outcome  # type: ignore[return-value]
+
+
+class WitnessPublicationTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.witness_keys = AnchorKeyring([
+            AnchorKey(
+                "witness-key",
+                raw_public_key(WITNESS_PRIVATE),
+                AnchorKeyStatus.ACTIVE,
+                NOW - timedelta(days=1),
+            )
+        ])
+        self.trust = WitnessTrustRegistry({WITNESS_ID: self.witness_keys})
+
+    def test_outbox_enqueue_is_idempotent_and_rejects_key_reuse(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = make_checkpoint(1)
+            transport = FakeWitnessTransport([])
+            with SQLiteWitnessOutbox(Path(directory) / "outbox.sqlite3") as outbox:
+                service = WitnessPublicationService(outbox, transport, self.trust)
+                key = service.enqueue(WITNESS_ID, checkpoint, created_at=NOW)
+                self.assertEqual(service.enqueue(WITNESS_ID, checkpoint, created_at=NOW), key)
+                self.assertEqual(outbox.get_state(WITNESS_ID, key), "PENDING")
+                changed = make_checkpoint(2)
+                with self.assertRaises(WitnessOutboxConflict):
+                    outbox.enqueue(WITNESS_ID, changed, key, NOW)
+
+    def test_outbox_retry_uses_explicit_clock_and_lease_token(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = make_checkpoint(1)
+            with SQLiteWitnessOutbox(Path(directory) / "retry.sqlite3") as outbox:
+                service = WitnessPublicationService(outbox, FakeWitnessTransport([]), self.trust)
+                key = service.enqueue(WITNESS_ID, checkpoint, created_at=NOW)
+                first = outbox.claim_next(WITNESS_ID, NOW, lease_seconds=1)
+                self.assertIsNotNone(first)
+                self.assertEqual(first.attempts, 1)
+                outbox.schedule_retry(first, NOW + timedelta(seconds=5), "NETWORK", NOW)
+                self.assertEqual(outbox.get_state(WITNESS_ID, key), "PENDING")
+                self.assertIsNone(outbox.claim_next(WITNESS_ID, NOW + timedelta(seconds=4), 30))
+                second = outbox.claim_next(WITNESS_ID, NOW + timedelta(seconds=5), 30)
+                self.assertIsNotNone(second)
+                self.assertEqual(second.attempts, 2)
+                with self.assertRaises(WitnessOutboxLeaseError):
+                    outbox.mark_failed(first, "STALE_LEASE", NOW + timedelta(seconds=5))
+                outbox.mark_failed(second, "PERMANENT", NOW + timedelta(seconds=5))
+                self.assertEqual(outbox.get_state(WITNESS_ID, key), "FAILED")
+
+    def test_outbox_releases_expired_lease_to_a_new_worker(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = make_checkpoint(1)
+            with SQLiteWitnessOutbox(Path(directory) / "lease.sqlite3") as outbox:
+                outbox.enqueue(
+                    WITNESS_ID,
+                    checkpoint,
+                    WitnessPublicationService.idempotency_key(WITNESS_ID, checkpoint),
+                    NOW,
+                )
+                first = outbox.claim_next(WITNESS_ID, NOW, 2)
+                second = outbox.claim_next(WITNESS_ID, NOW + timedelta(seconds=3), 2)
+                self.assertIsNotNone(first)
+                self.assertIsNotNone(second)
+                self.assertNotEqual(first.lease_token, second.lease_token)
+                with self.assertRaises(WitnessOutboxLeaseError):
+                    outbox.schedule_retry(
+                        first,
+                        NOW + timedelta(seconds=10),
+                        "STALE",
+                        NOW + timedelta(seconds=3),
+                    )
+
+    def test_signed_receipt_is_persisted_with_checkpoint_and_reloaded(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "persist.sqlite3"
+            checkpoint = make_checkpoint(1)
+            receipt = make_receipt(checkpoint, [], [])
+            with SQLiteWitnessOutbox(path) as outbox:
+                service = WitnessPublicationService(outbox, FakeWitnessTransport([receipt]), self.trust)
+                key = service.enqueue(WITNESS_ID, checkpoint, created_at=NOW)
+                result = service.process_one(WITNESS_ID, now=NOW + timedelta(seconds=1))
+                self.assertEqual(result.state, WitnessPublicationState.DELIVERED)
+                self.assertEqual(outbox.get_state(WITNESS_ID, key), "DELIVERED")
+                head = outbox.get_tree_head(WITNESS_ID)
+                self.assertEqual(head.checkpoint, checkpoint)
+                self.assertEqual(head.receipt, receipt)
+                self.assertEqual(outbox.list_tree_heads(WITNESS_ID), (head,))
+            with SQLiteWitnessOutbox(path) as reopened:
+                head = reopened.get_tree_head(WITNESS_ID)
+                self.assertEqual(head.checkpoint.checkpoint_hash, checkpoint.checkpoint_hash)
+                self.assertEqual(reopened.list_tree_heads(WITNESS_ID), (head,))
+
+    def test_service_publishes_sequential_checkpoints_and_revalidates_history(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "history.sqlite3"
+            checkpoint_one = make_checkpoint(1)
+            checkpoint_two = make_checkpoint(2)
+            receipt_one = make_receipt(checkpoint_one, [], [])
+            first_leaf = bytes.fromhex(checkpoint_one.checkpoint_hash)
+            receipt_two = make_receipt(checkpoint_two, [first_leaf], [first_leaf])
+            transport = FakeWitnessTransport([receipt_one, receipt_two])
+            with SQLiteWitnessOutbox(path) as outbox:
+                service = WitnessPublicationService(outbox, transport, self.trust)
+                key_one = service.enqueue(WITNESS_ID, checkpoint_one, created_at=NOW)
+                key_two = service.enqueue(WITNESS_ID, checkpoint_two, created_at=NOW + timedelta(seconds=1))
+                first = service.process_one(WITNESS_ID, now=NOW + timedelta(seconds=2))
+                second = service.process_one(WITNESS_ID, now=NOW + timedelta(seconds=3))
+                self.assertEqual(first.state, WitnessPublicationState.DELIVERED)
+                self.assertEqual(second.state, WitnessPublicationState.DELIVERED)
+                self.assertEqual(outbox.get_state(WITNESS_ID, key_one), "DELIVERED")
+                self.assertEqual(outbox.get_state(WITNESS_ID, key_two), "DELIVERED")
+                self.assertEqual(len(outbox.list_tree_heads(WITNESS_ID)), 2)
+                self.assertEqual(transport.calls[1]["previous_tree_size"], 1)
+
+    def test_retry_reuses_same_idempotency_key_and_schedules_bounded_backoff(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = make_checkpoint(1)
+            receipt = make_receipt(checkpoint, [], [])
+            transport = FakeWitnessTransport([
+                WitnessTransportError("NETWORK", retryable=True),
+                receipt,
+            ])
+            with SQLiteWitnessOutbox(Path(directory) / "retry-service.sqlite3") as outbox:
+                service = WitnessPublicationService(outbox, transport, self.trust)
+                key = service.enqueue(WITNESS_ID, checkpoint, created_at=NOW)
+                retry = service.process_one(WITNESS_ID, now=NOW + timedelta(seconds=1))
+                self.assertEqual(retry.state, WitnessPublicationState.RETRY_SCHEDULED)
+                self.assertEqual(retry.next_attempt_at, NOW + timedelta(seconds=3))
+                self.assertEqual(outbox.get_state(WITNESS_ID, key), "PENDING")
+                delivered = service.process_one(WITNESS_ID, now=NOW + timedelta(seconds=3))
+                self.assertEqual(delivered.state, WitnessPublicationState.DELIVERED)
+                self.assertEqual(transport.calls[0]["idempotency_key"], transport.calls[1]["idempotency_key"])
+
+    def test_permanent_transport_failure_and_invalid_receipt_are_terminal(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint_one = make_checkpoint(1)
+            checkpoint_two = make_checkpoint(2)
+            transport = FakeWitnessTransport([
+                WitnessTransportError("UNAUTHORIZED", retryable=False),
+                object(),
+            ])
+            with SQLiteWitnessOutbox(Path(directory) / "terminal.sqlite3") as outbox:
+                service = WitnessPublicationService(outbox, transport, self.trust)
+                key_one = service.enqueue(WITNESS_ID, checkpoint_one, created_at=NOW)
+                key_two = service.enqueue(WITNESS_ID, checkpoint_two, created_at=NOW)
+                first = service.process_one(WITNESS_ID, now=NOW + timedelta(seconds=1))
+                second = service.process_one(WITNESS_ID, now=NOW + timedelta(seconds=2))
+                self.assertEqual(first.state, WitnessPublicationState.FAILED)
+                self.assertEqual(first.error_code, "UNAUTHORIZED")
+                self.assertEqual(second.state, WitnessPublicationState.FAILED)
+                self.assertEqual(second.error_code, "INVALID_RECEIPT")
+                self.assertEqual(outbox.get_state(WITNESS_ID, key_one), "FAILED")
+                self.assertEqual(outbox.get_state(WITNESS_ID, key_two), "FAILED")
+
+    def test_invalid_stored_history_blocks_next_publication(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "tampered-history.sqlite3"
+            checkpoint_one = make_checkpoint(1)
+            checkpoint_two = make_checkpoint(2)
+            receipt_one = make_receipt(checkpoint_one, [], [])
+            with SQLiteWitnessOutbox(path) as outbox:
+                service = WitnessPublicationService(outbox, FakeWitnessTransport([receipt_one]), self.trust)
+                service.enqueue(WITNESS_ID, checkpoint_one, created_at=NOW)
+                self.assertEqual(
+                    service.process_one(WITNESS_ID, now=NOW + timedelta(seconds=1)).state,
+                    WitnessPublicationState.DELIVERED,
+                )
+                service.enqueue(WITNESS_ID, checkpoint_two, created_at=NOW + timedelta(seconds=2))
+                connection = outbox._connection
+                connection.execute(
+                    "UPDATE witness_tree_heads SET root_hash = ? WHERE witness_id = ?",
+                    ("f" * 64, WITNESS_ID),
+                )
+                transport = FakeWitnessTransport([make_receipt(checkpoint_two, [bytes.fromhex(checkpoint_one.checkpoint_hash)], [bytes.fromhex(checkpoint_one.checkpoint_hash)])])
+                service = WitnessPublicationService(outbox, transport, self.trust)
+                result = service.process_one(WITNESS_ID, now=NOW + timedelta(seconds=3))
+                self.assertEqual(result.state, WitnessPublicationState.FAILED)
+                self.assertEqual(result.error_code, "INVALID_RECEIPT")
+                self.assertEqual(transport.calls, [])
+
+    def test_invalid_constructor_and_closed_outbox_states(self) -> None:
+        for path in ("", " "):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                SQLiteWitnessOutbox(path)
+        for timeout in (0, -1, True, 121):
+            with self.subTest(timeout=timeout), self.assertRaises(ValueError):
+                SQLiteWitnessOutbox(":memory:", timeout=timeout)
+        outbox = SQLiteWitnessOutbox(":memory:")
+        outbox.close()
+        outbox.close()
+        with self.assertRaises(Exception):
+            outbox.get_tree_head(WITNESS_ID)
+
+
+if __name__ == "__main__":
+    unittest.main()
