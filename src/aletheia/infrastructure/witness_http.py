@@ -11,6 +11,7 @@ from urllib.parse import urlsplit, urlunsplit
 from urllib.request import (
     HTTPRedirectHandler,
     HTTPSHandler,
+    ProxyHandler,
     Request,
     build_opener,
 )
@@ -137,13 +138,19 @@ class HttpTransparencyWitness:
                 raise TypeError("ssl_context must be an ssl.SSLContext")
             if ssl_context.verify_mode != ssl.CERT_REQUIRED or not ssl_context.check_hostname:
                 raise ValueError("ssl_context must verify certificates and hostnames")
+            if ssl_context.minimum_version < ssl.TLSVersion.TLSv1_2:
+                raise ValueError("ssl_context must require TLS 1.2 or newer")
             context = ssl_context
         else:
             context = ssl.create_default_context()
 
         self._bearer_token = bearer_token
         self._max_response_bytes = max_response_bytes
-        self._opener = build_opener(_RejectRedirects(), HTTPSHandler(context=context))
+        self._opener = build_opener(
+            ProxyHandler({}),
+            _RejectRedirects(),
+            HTTPSHandler(context=context),
+        )
 
     @staticmethod
     def _retryable_http_status(status: int) -> bool:
