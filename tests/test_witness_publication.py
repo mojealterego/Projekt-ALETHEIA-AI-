@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
@@ -544,6 +545,44 @@ class WitnessPublicationTests(unittest.TestCase):
                 )
             finally:
                 connection.close()
+
+    def test_two_independent_sqlite_connections_cannot_claim_same_witness_in_parallel(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "multi-connection-lease.sqlite3"
+            checkpoint = make_checkpoint(1)
+            first = SQLiteWitnessOutbox(path)
+            second = SQLiteWitnessOutbox(path)
+            try:
+                first.enqueue(
+                    WITNESS_ID,
+                    checkpoint,
+                    WitnessPublicationService.idempotency_key(WITNESS_ID, checkpoint),
+                    NOW,
+                )
+                with ThreadPoolExecutor(max_workers=2) as executor:
+                    results = list(executor.map(
+                        lambda outbox: outbox.claim_next(WITNESS_ID, NOW + timedelta(seconds=1), 30),
+                        (first, second),
+                    ))
+                claimed = [item for item in results if item is not None]
+                self.assertEqual(len(claimed), 1)
+                self.assertEqual(claimed[0].checkpoint.checkpoint_hash, checkpoint.checkpoint_hash)
+            finally:
+                first.close()
+                second.close()
+
+    def test_checkpoint_chain_gap_fails_before_network_transport(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            invalid_checkpoint = make_checkpoint(2, "f" * 64)
+            transport = FakeWitnessTransport([make_receipt(invalid_checkpoint, [], [])])
+            with SQLiteWitnessOutbox(Path(directory) / "chain-gap.sqlite3") as outbox:
+                service = WitnessPublicationService(outbox, transport, self.trust)
+                key = service.enqueue(WITNESS_ID, invalid_checkpoint, created_at=NOW)
+                result = service.process_one(WITNESS_ID, now=NOW + timedelta(seconds=1))
+                self.assertEqual(result.state, WitnessPublicationState.FAILED)
+                self.assertEqual(result.error_code, "CHECKPOINT_CHAIN_CONFLICT")
+                self.assertEqual(outbox.get_state(WITNESS_ID, key), "FAILED")
+                self.assertEqual(transport.calls, [])
 
     def test_invalid_constructor_and_closed_outbox_states(self) -> None:
         for path in ("", " "):
