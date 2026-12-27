@@ -229,3 +229,26 @@ Raport został zapisany na gałęzi `main` w commicie:
 Obecny odczyt `main` potwierdził obecność raportu i linku w README. Pełne drzewo ALETHEIA ma teraz 52 wpisy; tabela w sekcji 2 opisuje stan bazowy sprzed dodania raportu i linku (51 wpisów oraz ostatni wcześniejszy push 2026-12-13).
 
 Ta aktualizacja nie zmienia oceny technicznej: adaptery nie zostały zaimplementowane, a testy integracyjne, kompilacja Lean/Rocq i replay certyfikatów nie zostały uruchomione. Commit zawiera dokumentację audytową, nie integrację wykonawczą.
+
+
+## 10. Aktualizacja integracji manifestu — 2026-12-27
+
+Dodano do ALETHEIA domenowy moduł `src/aletheia/domain/tool_manifest.py` oraz kontraktową suite `tests/test_tool_manifest.py`.
+
+**Zaimplementowane:**
+- strict JSON decoding: UTF-8, duplicate-key rejection, NaN/Infinity rejection, invalid Unicode rejection, depth and byte bounds;
+- canonical JSON i SHA-256 manifestu;
+- version 1 i ścisłe allowlisty pól;
+- HTTPS-only URI dla źródeł i dowodów licencji, bez userinfo, query, fragmentów, IP literal i lokalnych hostów;
+- zgodność GitHub owner/repository URL z manifest identity;
+- bezpieczny względny artifact_path bez traversal, drive paths, backslashes i ambiguous segments;
+- snapshot_complete wymaga commit SHA, artifact path i blob SHA;
+- command_argv jest ograniczoną tablicą danych; manifest nie uruchamia procesu;
+- spójność requires_network/network_mode i deterministic replay;
+- stały zakaz trust status promotion; formal_kernel/independent_verifier wymagają verifier identity i build hash;
+- redistribution_reviewed wymaga SPDX expression oraz HTTPS evidence URL;
+- bez nowej zależności runtime.
+
+**Testy:** 34 metody jednostkowe/kontraktowe dodane w `tests/test_tool_manifest.py`. Nie uruchomiono ich pełnym runnerem. Nie ma jeszcze aplikacyjnego rejestratora manifestu, importera plików NME ani replay Lean/Rocq. Implementacja walidacji manifestu nie jest dowodem poprawności narzędzia matematycznego.
+
+**Stan odbioru:** IMPLEMENTED / TESTS AUTHORED / EXECUTION NOT RUN / NME REPLAY NOT IMPLEMENTED.
