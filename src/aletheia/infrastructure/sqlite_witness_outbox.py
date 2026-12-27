@@ -665,6 +665,38 @@ class SQLiteWitnessOutbox:
                     self._connection.execute("ROLLBACK")
                 raise
 
+    def retry_failed(self, witness_id: str, idempotency_key: str, now: datetime) -> bool:
+        normalized_witness = _validate_witness_id(witness_id)
+        normalized_key = _validate_idempotency_key(idempotency_key)
+        now_text = _timestamp(now)
+        with self._lock:
+            self._ensure_open()
+            self._connection.execute("BEGIN IMMEDIATE")
+            try:
+                row = self._connection.execute(
+                    """SELECT state FROM witness_publication_outbox
+                       WHERE witness_id = ? AND idempotency_key = ?""",
+                    (normalized_witness, normalized_key),
+                ).fetchone()
+                if row is None or row["state"] != "FAILED":
+                    self._connection.execute("COMMIT")
+                    return False
+                cursor = self._connection.execute(
+                    """UPDATE witness_publication_outbox
+                       SET state = 'PENDING', next_attempt_at = ?, error_code = NULL,
+                           updated_at = ?
+                       WHERE witness_id = ? AND idempotency_key = ? AND state = 'FAILED'""",
+                    (now_text, now_text, normalized_witness, normalized_key),
+                )
+                if cursor.rowcount != 1:
+                    raise WitnessOutboxLeaseError("failed item changed while re-queuing")
+                self._connection.execute("COMMIT")
+                return True
+            except Exception:
+                if self._connection.in_transaction:
+                    self._connection.execute("ROLLBACK")
+                raise
+
     def get_state(self, witness_id: str, idempotency_key: str) -> str | None:
         normalized_witness = _validate_witness_id(witness_id)
         normalized_key = _validate_idempotency_key(idempotency_key)
