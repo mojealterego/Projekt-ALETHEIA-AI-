@@ -4,7 +4,9 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import socket
+import ssl
 import unittest
+from urllib.request import ProxyHandler
 from urllib.error import HTTPError
 from unittest.mock import patch
 
@@ -190,6 +192,40 @@ class HttpTransparencyWitnessTests(unittest.TestCase):
                     witness_id=WITNESS_ID,
                     allowed_hosts=("witness.example",),
                     max_response_bytes=limit,
+                )
+
+    def test_adapter_bypasses_environment_proxies_for_pinned_witness_endpoint(self) -> None:
+        handlers = []
+
+        def capture_handlers(*configured):
+            handlers.extend(configured)
+            return FakeOpener()
+
+        with patch(
+            "aletheia.infrastructure.witness_http.build_opener",
+            side_effect=capture_handlers,
+        ):
+            HttpTransparencyWitness(
+                "https://witness.example/api/v1/checkpoints",
+                witness_id=WITNESS_ID,
+                allowed_hosts=("witness.example",),
+            )
+        proxies = [handler for handler in handlers if isinstance(handler, ProxyHandler)]
+        self.assertEqual(len(proxies), 1)
+        self.assertEqual(proxies[0].proxies, {})
+
+    def test_custom_tls_context_must_require_tls_1_2_or_newer(self) -> None:
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.check_hostname = True
+        context.verify_mode = ssl.CERT_REQUIRED
+        context.minimum_version = ssl.TLSVersion.TLSv1
+        with self.assertRaisesRegex(ValueError, "TLS 1.2"):
+            with patch("aletheia.infrastructure.witness_http.build_opener", return_value=FakeOpener()):
+                HttpTransparencyWitness(
+                    "https://witness.example/api/v1/checkpoints",
+                    witness_id=WITNESS_ID,
+                    allowed_hosts=("witness.example",),
+                    ssl_context=context,
                 )
 
     def test_redirect_is_rejected_without_following_location(self) -> None:
