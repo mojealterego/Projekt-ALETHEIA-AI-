@@ -16,6 +16,7 @@ from aletheia.application.witness import (
     WitnessPublicationService,
     WitnessPublicationState,
     WitnessTransportError,
+    WitnessCheckpointIntegrityError,
 )
 from aletheia.domain.transparency import (
     AnchorKey,
@@ -173,13 +174,45 @@ class WitnessPublicationTests(unittest.TestCase):
             )
         ])
         self.trust = WitnessTrustRegistry({WITNESS_ID: self.witness_keys})
+        self.checkpoint_keyring = AnchorKeyring([
+            AnchorKey(
+                "ledger-key",
+                raw_public_key(LEDGER_PRIVATE),
+                AnchorKeyStatus.ACTIVE,
+                NOW - timedelta(days=1),
+            )
+        ])
+
+    def test_enqueue_rejects_checkpoint_with_invalid_ledger_signature(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = RootCheckpoint.issue(
+                anchor_sequence=1,
+                ledger_sequence=1,
+                ledger_root_hash="a" * 64,
+                ledger_head_hash="b" * 64,
+                previous_anchor_hash=GENESIS_ANCHOR_HASH,
+                key_id="ledger-key",
+                issued_at=NOW,
+                signing_private_key=bytes(range(65, 97)),
+            )
+            with SQLiteWitnessOutbox(Path(directory) / "invalid-ledger-signature.sqlite3") as outbox:
+                service = WitnessPublicationService(
+                    outbox,
+                    FakeWitnessTransport([]),
+                    self.trust,
+                    self.checkpoint_keyring,
+                )
+                key = WitnessPublicationService.idempotency_key(WITNESS_ID, checkpoint)
+                with self.assertRaises(WitnessCheckpointIntegrityError):
+                    service.enqueue(WITNESS_ID, checkpoint, created_at=NOW)
+                self.assertIsNone(outbox.get_state(WITNESS_ID, key))
 
     def test_outbox_enqueue_is_idempotent_and_rejects_key_reuse(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             checkpoint = make_checkpoint(1)
             transport = FakeWitnessTransport([])
             with SQLiteWitnessOutbox(Path(directory) / "outbox.sqlite3") as outbox:
-                service = WitnessPublicationService(outbox, transport, self.trust)
+                service = WitnessPublicationService(outbox, transport, self.trust, self.checkpoint_keyring)
                 key = service.enqueue(WITNESS_ID, checkpoint, created_at=NOW)
                 self.assertEqual(service.enqueue(WITNESS_ID, checkpoint, created_at=NOW), key)
                 self.assertEqual(outbox.get_state(WITNESS_ID, key), "PENDING")
@@ -191,7 +224,7 @@ class WitnessPublicationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             checkpoint = make_checkpoint(1)
             with SQLiteWitnessOutbox(Path(directory) / "retry.sqlite3") as outbox:
-                service = WitnessPublicationService(outbox, FakeWitnessTransport([]), self.trust)
+                service = WitnessPublicationService(outbox, FakeWitnessTransport([]), self.trust, self.checkpoint_keyring)
                 key = service.enqueue(WITNESS_ID, checkpoint, created_at=NOW)
                 first = outbox.claim_next(WITNESS_ID, NOW, lease_seconds=1)
                 self.assertIsNotNone(first)
@@ -212,7 +245,7 @@ class WitnessPublicationTests(unittest.TestCase):
             checkpoint_one = make_checkpoint(1)
             checkpoint_two = make_checkpoint(2, checkpoint_one.checkpoint_hash)
             with SQLiteWitnessOutbox(Path(directory) / "fifo-rowid.sqlite3") as outbox:
-                service = WitnessPublicationService(outbox, FakeWitnessTransport([]), self.trust)
+                service = WitnessPublicationService(outbox, FakeWitnessTransport([]), self.trust, self.checkpoint_keyring)
                 service.enqueue(
                     WITNESS_ID,
                     checkpoint_one,
@@ -235,7 +268,7 @@ class WitnessPublicationTests(unittest.TestCase):
             checkpoint_one = make_checkpoint(1)
             checkpoint_two = make_checkpoint(2)
             with SQLiteWitnessOutbox(Path(directory) / "single-flight.sqlite3") as outbox:
-                service = WitnessPublicationService(outbox, FakeWitnessTransport([]), self.trust)
+                service = WitnessPublicationService(outbox, FakeWitnessTransport([]), self.trust, self.checkpoint_keyring)
                 service.enqueue(WITNESS_ID, checkpoint_one, created_at=NOW)
                 service.enqueue(WITNESS_ID, checkpoint_two, created_at=NOW + timedelta(seconds=1))
                 first = outbox.claim_next(WITNESS_ID, NOW + timedelta(seconds=2), 30)
@@ -249,7 +282,7 @@ class WitnessPublicationTests(unittest.TestCase):
             checkpoint_one = make_checkpoint(1)
             checkpoint_two = make_checkpoint(2)
             with SQLiteWitnessOutbox(Path(directory) / "fifo-retry.sqlite3") as outbox:
-                service = WitnessPublicationService(outbox, FakeWitnessTransport([]), self.trust)
+                service = WitnessPublicationService(outbox, FakeWitnessTransport([]), self.trust, self.checkpoint_keyring)
                 key_one = service.enqueue(WITNESS_ID, checkpoint_one, created_at=NOW)
                 service.enqueue(WITNESS_ID, checkpoint_two, created_at=NOW + timedelta(seconds=1))
                 first = outbox.claim_next(WITNESS_ID, NOW + timedelta(seconds=2), 30)
@@ -296,7 +329,7 @@ class WitnessPublicationTests(unittest.TestCase):
             checkpoint = make_checkpoint(1)
             receipt = make_receipt(checkpoint, [], [])
             with SQLiteWitnessOutbox(path) as outbox:
-                service = WitnessPublicationService(outbox, FakeWitnessTransport([receipt]), self.trust)
+                service = WitnessPublicationService(outbox, FakeWitnessTransport([receipt]), self.trust, self.checkpoint_keyring)
                 key = service.enqueue(WITNESS_ID, checkpoint, created_at=NOW)
                 result = service.process_one(WITNESS_ID, now=NOW + timedelta(seconds=1))
                 self.assertEqual(result.state, WitnessPublicationState.DELIVERED)
@@ -320,7 +353,7 @@ class WitnessPublicationTests(unittest.TestCase):
             receipt_two = make_receipt(checkpoint_two, [first_leaf], [first_leaf])
             transport = FakeWitnessTransport([receipt_one, receipt_two])
             with SQLiteWitnessOutbox(path) as outbox:
-                service = WitnessPublicationService(outbox, transport, self.trust)
+                service = WitnessPublicationService(outbox, transport, self.trust, self.checkpoint_keyring)
                 key_one = service.enqueue(WITNESS_ID, checkpoint_one, created_at=NOW)
                 key_two = service.enqueue(WITNESS_ID, checkpoint_two, created_at=NOW + timedelta(seconds=1))
                 first = service.process_one(WITNESS_ID, now=NOW + timedelta(seconds=2))
@@ -341,7 +374,7 @@ class WitnessPublicationTests(unittest.TestCase):
                 receipt,
             ])
             with SQLiteWitnessOutbox(Path(directory) / "retry-service.sqlite3") as outbox:
-                service = WitnessPublicationService(outbox, transport, self.trust)
+                service = WitnessPublicationService(outbox, transport, self.trust, self.checkpoint_keyring)
                 key = service.enqueue(WITNESS_ID, checkpoint, created_at=NOW)
                 retry = service.process_one(WITNESS_ID, now=NOW + timedelta(seconds=1))
                 self.assertEqual(retry.state, WitnessPublicationState.RETRY_SCHEDULED)
@@ -364,7 +397,7 @@ class WitnessPublicationTests(unittest.TestCase):
                 object(),
             ])
             with SQLiteWitnessOutbox(Path(directory) / "terminal.sqlite3") as outbox:
-                service = WitnessPublicationService(outbox, transport, second_trust)
+                service = WitnessPublicationService(outbox, transport, second_trust, self.checkpoint_keyring)
                 key_one = service.enqueue(WITNESS_ID, checkpoint, created_at=NOW)
                 key_two = service.enqueue(second_witness, checkpoint, created_at=NOW)
                 first = service.process_one(WITNESS_ID, now=NOW + timedelta(seconds=1))
@@ -385,7 +418,7 @@ class WitnessPublicationTests(unittest.TestCase):
                 receipt,
             ])
             with SQLiteWitnessOutbox(Path(directory) / "operator-retry.sqlite3") as outbox:
-                service = WitnessPublicationService(outbox, transport, self.trust)
+                service = WitnessPublicationService(outbox, transport, self.trust, self.checkpoint_keyring)
                 key = service.enqueue(WITNESS_ID, checkpoint, created_at=NOW)
                 failed = service.process_one(WITNESS_ID, now=NOW + timedelta(seconds=1))
                 self.assertEqual(failed.state, WitnessPublicationState.FAILED)
@@ -413,7 +446,7 @@ class WitnessPublicationTests(unittest.TestCase):
             checkpoint_two = make_checkpoint(2)
             receipt_one = make_receipt(checkpoint_one, [], [])
             with SQLiteWitnessOutbox(path) as outbox:
-                service = WitnessPublicationService(outbox, FakeWitnessTransport([receipt_one]), self.trust)
+                service = WitnessPublicationService(outbox, FakeWitnessTransport([receipt_one]), self.trust, self.checkpoint_keyring)
                 service.enqueue(WITNESS_ID, checkpoint_one, created_at=NOW)
                 self.assertEqual(
                     service.process_one(WITNESS_ID, now=NOW + timedelta(seconds=1)).state,
@@ -426,7 +459,7 @@ class WitnessPublicationTests(unittest.TestCase):
                     ("f" * 64, WITNESS_ID),
                 )
                 transport = FakeWitnessTransport([make_receipt(checkpoint_two, [bytes.fromhex(checkpoint_one.checkpoint_hash)], [bytes.fromhex(checkpoint_one.checkpoint_hash)])])
-                service = WitnessPublicationService(outbox, transport, self.trust)
+                service = WitnessPublicationService(outbox, transport, self.trust, self.checkpoint_keyring)
                 result = service.process_one(WITNESS_ID, now=NOW + timedelta(seconds=3))
                 self.assertEqual(result.state, WitnessPublicationState.FAILED)
                 self.assertEqual(result.error_code, "LOCAL_HISTORY_INVALID")
@@ -599,7 +632,7 @@ class WitnessPublicationTests(unittest.TestCase):
             invalid_checkpoint = make_checkpoint(2, "f" * 64)
             transport = FakeWitnessTransport([make_receipt(invalid_checkpoint, [], [])])
             with SQLiteWitnessOutbox(Path(directory) / "chain-gap.sqlite3") as outbox:
-                service = WitnessPublicationService(outbox, transport, self.trust)
+                service = WitnessPublicationService(outbox, transport, self.trust, self.checkpoint_keyring)
                 key = service.enqueue(WITNESS_ID, invalid_checkpoint, created_at=NOW)
                 result = service.process_one(WITNESS_ID, now=NOW + timedelta(seconds=1))
                 self.assertEqual(result.state, WitnessPublicationState.FAILED)
