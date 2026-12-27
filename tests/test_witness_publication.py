@@ -465,6 +465,64 @@ class WitnessPublicationTests(unittest.TestCase):
                 self.assertEqual(result.error_code, "LOCAL_HISTORY_INVALID")
                 self.assertEqual(transport.calls, [])
 
+    def test_corrupted_persisted_receipt_signature_is_local_history_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "corrupted-receipt-signature.sqlite3"
+            checkpoint_one = make_checkpoint(1)
+            checkpoint_two = make_checkpoint(2, checkpoint_one.checkpoint_hash)
+            receipt_one = make_receipt(checkpoint_one, [], [])
+            with SQLiteWitnessOutbox(path) as outbox:
+                service = WitnessPublicationService(
+                    outbox,
+                    FakeWitnessTransport([receipt_one]),
+                    self.trust,
+                    self.checkpoint_keyring,
+                )
+                service.enqueue(WITNESS_ID, checkpoint_one, created_at=NOW)
+                delivered = service.process_one(
+                    WITNESS_ID,
+                    now=NOW + timedelta(seconds=1),
+                )
+                self.assertEqual(delivered.state, WitnessPublicationState.DELIVERED)
+                service.enqueue(
+                    WITNESS_ID,
+                    checkpoint_two,
+                    created_at=NOW + timedelta(seconds=2),
+                )
+
+                corrupted = receipt_one.to_dict()
+                corrupted["signature"] = "f" * 128
+                outbox._connection.execute(
+                    """UPDATE witness_publication_outbox
+                       SET receipt_json = ?
+                       WHERE witness_id = ? AND checkpoint_hash = ?""",
+                    (
+                        json.dumps(corrupted, sort_keys=True, separators=(",", ":")),
+                        WITNESS_ID,
+                        checkpoint_one.checkpoint_hash,
+                    ),
+                )
+                transport = FakeWitnessTransport([
+                    make_receipt(
+                        checkpoint_two,
+                        [bytes.fromhex(checkpoint_one.checkpoint_hash)],
+                        [bytes.fromhex(checkpoint_one.checkpoint_hash)],
+                    )
+                ])
+                service = WitnessPublicationService(
+                    outbox,
+                    transport,
+                    self.trust,
+                    self.checkpoint_keyring,
+                )
+                result = service.process_one(
+                    WITNESS_ID,
+                    now=NOW + timedelta(seconds=3),
+                )
+                self.assertEqual(result.state, WitnessPublicationState.FAILED)
+                self.assertEqual(result.error_code, "LOCAL_HISTORY_INVALID")
+                self.assertEqual(transport.calls, [])
+
     def test_v1_migration_backfills_checkpoint_for_existing_delivered_receipt(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "legacy-v1.sqlite3"
