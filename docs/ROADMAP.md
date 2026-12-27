@@ -51,12 +51,13 @@ Zasada wykonania: punkt po punkcie, bez przeskakiwania warunków akceptacji. Zak
   - [x] Port `TransparencyWitness`, `WitnessPublicationService` i generic `HttpTransparencyWitness`: HTTPS-only, exact-host allowlist, brak redirectów, bounded timeout/response, strict UTF-8/JSON, odmowa duplicate keys i sanitized transport errors.
   - [x] Trwały SQLite witness outbox v2: migracja v1→v2 z backfill checkpointów, receipts i tree-head history; stable idempotency key; single-flight per witness; FIFO bez przeskakiwania retry; lease recovery, ograniczony backoff i ręczne `retry_failed`.
   - [x] Serwis weryfikuje pełną receipt history przed kolejną wysyłką i wymaga ciągłego łańcucha anchorów; błędy lokalnej historii, błędny checkpoint order, transport i receipt mają osobne stany/kody błędów.
-  - [x] Testy obszaru witness: 46 metod (18 Merkle/receipt, 12 HTTP, 16 publication/outbox), w tym migracja v1→v2, rollback, single-flight z dwóch niezależnych połączeń, FIFO retry, chain-gap rejection, idempotency i ręczne wznowienie. Testy są zapisane na `main`, ale nie zostały uruchomione pełnym runnerem na aktualnym HEAD.
+  - [x] Lokalny referencyjny witness HTTPS w testach E2E: rzeczywisty TLS/HTTP na loopback z walidacją certyfikatu, trwałym drzewem Merkle, idempotency key i podpisywaniem receipts; awaria po append przed HTTP response, restart SQLite, retry tego samego requestu i publikacja kolejnego checkpointu.
   - [ ] Podłączyć rzeczywisty, niezależny endpoint transparency witness; ustalić wersjonowany protokół dostawcy i uzyskać prawdziwy podpisany receipt E2E.
   - [ ] Niezależni witnesses/gossip/quorum i porównywanie tree heads między operatorami w celu wykrywania split-view/equivocation.
   - [ ] Re-anchor po kompromitacji: odzyskanie ostatniego korzenia z niezależnego świadka i rozpoczęcie nowej epoki; sama aktywacja recovery key nie przywraca wiarygodności historii podpisanej kluczem REVOKED.
   - [ ] Trusted timestamp, standby/backup signing keys, HSM/KMS oraz przetestowana procedura incident recovery.
-  - [ ] Uruchomić `sh scripts/verify.sh` na aktualnym `main` (300 metod testowych); dopiero po PASS uzupełnić odbiór i pokrycie.
+  - [x] Testy obszaru witness: 49 metod (18 Merkle/receipt, 12 HTTP, 16 publication/outbox, 3 lokalny HTTPS E2E), w tym migracja v1→v2, rollback, single-flight z dwóch niezależnych połączeń, FIFO retry, chain-gap rejection, idempotency, restart procesu i utrata odpowiedzi po append. Testy są zapisane na `main`, ale nie zostały uruchomione pełnym runnerem na aktualnym HEAD.
+  - [ ] Uruchomić `sh scripts/verify.sh` na aktualnym `main` (303 metody testowe); dopiero po PASS uzupełnić odbiór i pokrycie.
 
 - [x] 1.11a Dozwolone statusy początkowe OPEN / BLOCKED / CONDITIONAL.
 - [x] 1.11b Jawny graf przejść statusów, bez dowolnych skoków i regresji.
