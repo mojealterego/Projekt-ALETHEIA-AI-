@@ -10,7 +10,11 @@ import sqlite3
 from threading import RLock
 from typing import Any
 
-from aletheia.application.witness import WitnessOutboxItem, WitnessTreeHead
+from aletheia.application.witness import (
+    WitnessOutboxIntegrityError,
+    WitnessOutboxItem,
+    WitnessTreeHead,
+)
 from aletheia.domain.transparency import RootCheckpoint
 from aletheia.domain.witness import WitnessReceipt
 
@@ -20,7 +24,7 @@ _ERROR_CODE = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
 _HASH_CODE = re.compile(r"^[0-9a-f]{64}$")
 
 
-class WitnessOutboxError(RuntimeError):
+class WitnessOutboxError(WitnessOutboxIntegrityError):
     """Base error for the durable witness publication outbox."""
 
 
