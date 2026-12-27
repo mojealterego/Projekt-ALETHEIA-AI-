@@ -16,11 +16,19 @@ concurrency:
 jobs:
   verify:
     name: Full local verification
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
     steps:
+      - name: Preflight runner diagnostics
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          uname -a
+          git --version
+          python3 --version
+
       - name: Fetch exact triggering commit
         shell: bash
         run: |
