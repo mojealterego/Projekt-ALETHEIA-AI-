@@ -207,6 +207,29 @@ class WitnessPublicationTests(unittest.TestCase):
                 outbox.mark_failed(second, "PERMANENT", NOW + timedelta(seconds=5))
                 self.assertEqual(outbox.get_state(WITNESS_ID, key), "FAILED")
 
+    def test_fifo_uses_enqueue_order_not_caller_timestamps_or_hash_order(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint_one = make_checkpoint(1)
+            checkpoint_two = make_checkpoint(2, checkpoint_one.checkpoint_hash)
+            with SQLiteWitnessOutbox(Path(directory) / "fifo-rowid.sqlite3") as outbox:
+                service = WitnessPublicationService(outbox, FakeWitnessTransport([]), self.trust)
+                service.enqueue(
+                    WITNESS_ID,
+                    checkpoint_one,
+                    created_at=NOW + timedelta(seconds=60),
+                )
+                service.enqueue(
+                    WITNESS_ID,
+                    checkpoint_two,
+                    created_at=NOW,
+                )
+                first = outbox.claim_next(WITNESS_ID, NOW + timedelta(seconds=60), 30)
+                self.assertIsNotNone(first)
+                self.assertEqual(first.checkpoint, checkpoint_one)
+                self.assertIsNone(
+                    outbox.claim_next(WITNESS_ID, NOW + timedelta(seconds=60), 30)
+                )
+
     def test_one_active_lease_per_witness_prevents_parallel_publication(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             checkpoint_one = make_checkpoint(1)
