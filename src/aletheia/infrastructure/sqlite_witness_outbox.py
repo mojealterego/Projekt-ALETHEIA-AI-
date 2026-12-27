@@ -455,19 +455,21 @@ class SQLiteWitnessOutbox:
             self._connection.execute("BEGIN IMMEDIATE")
             try:
                 row = self._connection.execute(
-                    """SELECT idempotency_key, checkpoint_json, attempts
+                    """SELECT idempotency_key, checkpoint_json, attempts, state,
+                              next_attempt_at, lease_until
                        FROM witness_publication_outbox
-                       WHERE witness_id = ?
-                         AND (
-                            (state = 'PENDING' AND next_attempt_at <= ?)
-                            OR
-                            (state = 'LEASED' AND lease_until <= ?)
-                         )
+                       WHERE witness_id = ? AND state IN ('PENDING', 'LEASED')
                        ORDER BY created_at ASC, idempotency_key ASC
                        LIMIT 1""",
-                    (normalized_witness, now_text, now_text),
+                    (normalized_witness,),
                 ).fetchone()
                 if row is None:
+                    self._connection.execute("COMMIT")
+                    return None
+                if row["state"] == "LEASED" and row["lease_until"] > now_text:
+                    self._connection.execute("COMMIT")
+                    return None
+                if row["state"] == "PENDING" and row["next_attempt_at"] > now_text:
                     self._connection.execute("COMMIT")
                     return None
                 token = secrets.token_hex(16)
@@ -476,7 +478,8 @@ class SQLiteWitnessOutbox:
                     """UPDATE witness_publication_outbox
                        SET state = 'LEASED', attempts = ?, lease_token = ?,
                            lease_until = ?, updated_at = ?
-                       WHERE witness_id = ? AND idempotency_key = ?""",
+                       WHERE witness_id = ? AND idempotency_key = ?
+                         AND state IN ('PENDING', 'LEASED')""",
                     (
                         attempts,
                         token,
