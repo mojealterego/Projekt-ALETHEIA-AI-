@@ -43,6 +43,10 @@ class WitnessOutboxIntegrityError(RuntimeError):
     """The durable witness outbox is inconsistent or no longer safe to use."""
 
 
+class WitnessLocalHistoryIntegrityError(WitnessOutboxIntegrityError):
+    """A previously persisted witness receipt or tree-head history failed verification."""
+
+
 class WitnessCheckpointIntegrityError(RuntimeError):
     """A checkpoint is not signed by the configured trusted ledger keyring or chain."""
 
@@ -301,29 +305,39 @@ class WitnessPublicationService:
             return WitnessPublicationResult(WitnessPublicationState.IDLE, witness_id=normalized_witness)
 
         try:
-            history = self._outbox.list_tree_heads(normalized_witness)
-            previous_size = 0
-            previous_root = MERKLE_EMPTY_ROOT
-            for historical_head in history:
-                if historical_head.witness_id != normalized_witness:
-                    raise WitnessReceiptError("stored witness history identity mismatch")
-                if historical_head.tree_size <= previous_size:
-                    raise WitnessReceiptError("stored witness tree size is not strictly increasing")
-                if historical_head.checkpoint.checkpoint_hash != historical_head.receipt.checkpoint_hash:
-                    raise WitnessReceiptError("stored witness receipt checkpoint mismatch")
-                historical_head.receipt.verify(
-                    historical_head.checkpoint,
-                    self._trust_registry,
-                    known_tree_size=previous_size,
-                    known_tree_root_hash=previous_root,
-                )
-                previous_size = historical_head.tree_size
-                previous_root = historical_head.root_hash
+            try:
+                history = self._outbox.list_tree_heads(normalized_witness)
+                previous_size = 0
+                previous_root = MERKLE_EMPTY_ROOT
+                for historical_head in history:
+                    if historical_head.witness_id != normalized_witness:
+                        raise WitnessReceiptError("stored witness history identity mismatch")
+                    if historical_head.tree_size <= previous_size:
+                        raise WitnessReceiptError("stored witness tree size is not strictly increasing")
+                    if historical_head.checkpoint.checkpoint_hash != historical_head.receipt.checkpoint_hash:
+                        raise WitnessReceiptError("stored witness receipt checkpoint mismatch")
+                    historical_head.receipt.verify(
+                        historical_head.checkpoint,
+                        self._trust_registry,
+                        known_tree_size=previous_size,
+                        known_tree_root_hash=previous_root,
+                    )
+                    previous_size = historical_head.tree_size
+                    previous_root = historical_head.root_hash
 
-            latest = self._outbox.get_tree_head(normalized_witness)
-            if history:
-                if latest != history[-1]:
+                latest = self._outbox.get_tree_head(normalized_witness)
+                if history and latest != history[-1]:
                     raise WitnessReceiptError("stored witness tree head differs from delivered receipt history")
+                if not history and latest is not None:
+                    raise WitnessReceiptError("stored witness tree head exists without delivered receipt history")
+            except WitnessOutboxIntegrityError:
+                raise
+            except (WitnessReceiptError, ValueError, TypeError) as exc:
+                raise WitnessLocalHistoryIntegrityError(
+                    "previously stored witness receipt history failed verification"
+                ) from exc
+
+            if history:
                 previous_checkpoint = history[-1].checkpoint
                 if (
                     item.checkpoint.anchor_sequence != previous_checkpoint.anchor_sequence + 1
@@ -333,8 +347,6 @@ class WitnessPublicationService:
                         "checkpoint does not directly extend the last witnessed root"
                     )
             else:
-                if latest is not None:
-                    raise WitnessReceiptError("stored witness tree head exists without delivered receipt history")
                 if (
                     item.checkpoint.anchor_sequence != 1
                     or item.checkpoint.previous_anchor_hash != GENESIS_ANCHOR_HASH
