@@ -198,6 +198,43 @@ class WitnessPublicationTests(unittest.TestCase):
                 outbox.mark_failed(second, "PERMANENT", NOW + timedelta(seconds=5))
                 self.assertEqual(outbox.get_state(WITNESS_ID, key), "FAILED")
 
+    def test_one_active_lease_per_witness_prevents_parallel_publication(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint_one = make_checkpoint(1)
+            checkpoint_two = make_checkpoint(2)
+            with SQLiteWitnessOutbox(Path(directory) / "single-flight.sqlite3") as outbox:
+                service = WitnessPublicationService(outbox, FakeWitnessTransport([]), self.trust)
+                service.enqueue(WITNESS_ID, checkpoint_one, created_at=NOW)
+                service.enqueue(WITNESS_ID, checkpoint_two, created_at=NOW + timedelta(seconds=1))
+                first = outbox.claim_next(WITNESS_ID, NOW + timedelta(seconds=2), 30)
+                self.assertEqual(first.checkpoint, checkpoint_one)
+                self.assertIsNone(
+                    outbox.claim_next(WITNESS_ID, NOW + timedelta(seconds=3), 30)
+                )
+
+    def test_due_later_item_cannot_bypass_head_item_waiting_for_retry(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint_one = make_checkpoint(1)
+            checkpoint_two = make_checkpoint(2)
+            with SQLiteWitnessOutbox(Path(directory) / "fifo-retry.sqlite3") as outbox:
+                service = WitnessPublicationService(outbox, FakeWitnessTransport([]), self.trust)
+                key_one = service.enqueue(WITNESS_ID, checkpoint_one, created_at=NOW)
+                service.enqueue(WITNESS_ID, checkpoint_two, created_at=NOW + timedelta(seconds=1))
+                first = outbox.claim_next(WITNESS_ID, NOW + timedelta(seconds=2), 30)
+                outbox.schedule_retry(
+                    first,
+                    NOW + timedelta(seconds=20),
+                    "NETWORK",
+                    NOW + timedelta(seconds=2),
+                )
+                self.assertEqual(outbox.get_state(WITNESS_ID, key_one), "PENDING")
+                self.assertIsNone(
+                    outbox.claim_next(WITNESS_ID, NOW + timedelta(seconds=10), 30)
+                )
+                retried = outbox.claim_next(WITNESS_ID, NOW + timedelta(seconds=20), 30)
+                self.assertEqual(retried.checkpoint, checkpoint_one)
+                self.assertEqual(retried.attempts, 2)
+
     def test_outbox_releases_expired_lease_to_a_new_worker(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             checkpoint = make_checkpoint(1)
