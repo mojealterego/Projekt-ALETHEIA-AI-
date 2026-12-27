@@ -7,7 +7,7 @@ import hashlib
 import re
 from typing import Protocol
 
-from aletheia.domain.transparency import RootCheckpoint
+from aletheia.domain.transparency import GENESIS_ANCHOR_HASH, RootCheckpoint
 from aletheia.domain.witness import (
     MERKLE_EMPTY_ROOT,
     WitnessReceipt,
@@ -28,6 +28,10 @@ class WitnessTransportError(RuntimeError):
         self.code = code
         self.retryable = bool(retryable)
         super().__init__(code)
+
+
+class WitnessCheckpointOrderError(RuntimeError):
+    """The queued checkpoint does not directly extend the last witnessed root."""
 
 
 class WitnessPublicationState(StrEnum):
@@ -268,8 +272,24 @@ class WitnessPublicationService:
             if history:
                 if latest != history[-1]:
                     raise WitnessReceiptError("stored witness tree head differs from delivered receipt history")
-            elif latest is not None:
-                raise WitnessReceiptError("stored witness tree head exists without delivered receipt history")
+                previous_checkpoint = history[-1].checkpoint
+                if (
+                    item.checkpoint.anchor_sequence != previous_checkpoint.anchor_sequence + 1
+                    or item.checkpoint.previous_anchor_hash != previous_checkpoint.checkpoint_hash
+                ):
+                    raise WitnessCheckpointOrderError(
+                        "checkpoint does not directly extend the last witnessed root"
+                    )
+            else:
+                if latest is not None:
+                    raise WitnessReceiptError("stored witness tree head exists without delivered receipt history")
+                if (
+                    item.checkpoint.anchor_sequence != 1
+                    or item.checkpoint.previous_anchor_hash != GENESIS_ANCHOR_HASH
+                ):
+                    raise WitnessCheckpointOrderError(
+                        "the first witnessed checkpoint must be the ledger genesis root"
+                    )
 
             receipt = self._transport.submit(
                 item.checkpoint,
@@ -295,6 +315,15 @@ class WitnessPublicationService:
                 idempotency_key=item.idempotency_key,
                 attempts=item.attempts,
                 receipt=receipt,
+            )
+        except WitnessCheckpointOrderError:
+            self._outbox.mark_failed(item, "CHECKPOINT_CHAIN_CONFLICT", normalized_time)
+            return WitnessPublicationResult(
+                WitnessPublicationState.FAILED,
+                witness_id=normalized_witness,
+                idempotency_key=item.idempotency_key,
+                attempts=item.attempts,
+                error_code="CHECKPOINT_CHAIN_CONFLICT",
             )
         except WitnessTransportError as exc:
             if not exc.retryable or item.attempts >= max_attempts:
