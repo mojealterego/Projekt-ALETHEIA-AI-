@@ -1,14 +1,16 @@
 from __future__ import annotations
 
-from http.client import HTTPResponse
+import ipaddress
 import json
 import re
 import socket
+import ssl
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit, urlunsplit
 from urllib.request import (
     HTTPRedirectHandler,
+    HTTPSHandler,
     Request,
     build_opener,
 )
@@ -71,6 +73,7 @@ class HttpTransparencyWitness:
         allowed_hosts: tuple[str, ...],
         bearer_token: str | None = None,
         max_response_bytes: int = 1_048_576,
+        ssl_context: ssl.SSLContext | None = None,
     ) -> None:
         if not isinstance(submit_url, str) or not submit_url.strip():
             raise ValueError("submit_url must be non-empty text")
@@ -87,8 +90,14 @@ class HttpTransparencyWitness:
             port = parsed.port
         except ValueError as exc:
             raise ValueError("witness endpoint has an invalid port") from exc
-        if port not in (None, 443):
-            raise ValueError("witness endpoint must use the default HTTPS port")
+        hostname = parsed.hostname.lower()
+        loopback_host = hostname == "localhost"
+        try:
+            loopback_host = loopback_host or ipaddress.ip_address(hostname).is_loopback
+        except ValueError:
+            pass
+        if port not in (None, 443) and not loopback_host:
+            raise ValueError("non-default HTTPS ports are permitted only for loopback endpoints")
 
         if not isinstance(allowed_hosts, tuple) or not allowed_hosts:
             raise ValueError("allowed_hosts must be a non-empty tuple of exact hostnames")
@@ -102,7 +111,6 @@ class HttpTransparencyWitness:
             ):
                 raise ValueError("allowed_hosts contains an invalid exact hostname")
             normalized_hosts.add(host.lower())
-        hostname = parsed.hostname.lower()
         if hostname not in normalized_hosts:
             raise ValueError("witness endpoint hostname is not allowlisted")
 
@@ -124,9 +132,18 @@ class HttpTransparencyWitness:
 
         self._submit_url = urlunsplit(("https", parsed.netloc, parsed.path or "/", "", ""))
         self._witness_id = witness_id.strip()
+        if ssl_context is not None:
+            if not isinstance(ssl_context, ssl.SSLContext):
+                raise TypeError("ssl_context must be an ssl.SSLContext")
+            if ssl_context.verify_mode != ssl.CERT_REQUIRED or not ssl_context.check_hostname:
+                raise ValueError("ssl_context must verify certificates and hostnames")
+            context = ssl_context
+        else:
+            context = ssl.create_default_context()
+
         self._bearer_token = bearer_token
         self._max_response_bytes = max_response_bytes
-        self._opener = build_opener(_RejectRedirects())
+        self._opener = build_opener(_RejectRedirects(), HTTPSHandler(context=context))
 
     @staticmethod
     def _retryable_http_status(status: int) -> bool:
