@@ -82,7 +82,8 @@
       "properties": {
         "repository_url": {
           "type": "string",
-          "format": "uri"
+          "format": "uri",
+          "pattern": "^https://"
         },
         "owner": {
           "type": "string",
@@ -110,7 +111,8 @@
             "string",
             "null"
           ],
-          "format": "uri"
+          "format": "uri",
+          "pattern": "^https://"
         },
         "ref": {
           "type": "string",
@@ -122,14 +124,16 @@
             "string",
             "null"
           ],
-          "pattern": "^[0-9a-f]{40,64}$"
+          "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
         },
         "artifact_path": {
           "type": [
             "string",
             "null"
           ],
-          "maxLength": 1024
+          "maxLength": 1024,
+          "minLength": 1,
+          "pattern": "^(?!/)(?!.*\\\\)(?!.*(?:^|/)\\.\\.(?:/|$))(?![A-Za-z]:).+$"
         },
         "blob_sha": {
           "type": [
@@ -158,7 +162,8 @@
             "type": "string",
             "minLength": 1
           },
-          "uniqueItems": true
+          "uniqueItems": true,
+          "maxItems": 256
         },
         "input_formats": {
           "type": "array",
@@ -166,7 +171,8 @@
             "type": "string",
             "minLength": 1
           },
-          "uniqueItems": true
+          "uniqueItems": true,
+          "maxItems": 256
         },
         "output_artifacts": {
           "type": "array",
@@ -189,7 +195,8 @@
               "other"
             ]
           },
-          "uniqueItems": true
+          "uniqueItems": true,
+          "maxItems": 256
         },
         "supports_deterministic_replay": {
           "type": "boolean"
@@ -227,8 +234,11 @@
           "minItems": 1,
           "items": {
             "type": "string",
-            "maxLength": 4096
-          }
+            "maxLength": 4096,
+            "minLength": 1,
+            "pattern": "^[^\\u0000]+$"
+          },
+          "maxItems": 128
         },
         "configuration_sha256": {
           "type": [
@@ -310,7 +320,8 @@
             "string",
             "null"
           ],
-          "maxLength": 128
+          "maxLength": 128,
+          "minLength": 1
         },
         "verifier_build_sha256": {
           "type": [
@@ -351,14 +362,16 @@
             "string",
             "null"
           ],
-          "maxLength": 128
+          "maxLength": 128,
+          "minLength": 1
         },
         "license_evidence_url": {
           "type": [
             "string",
             "null"
           ],
-          "format": "uri"
+          "format": "uri",
+          "pattern": "^https://"
         },
         "redistribution_reviewed": {
           "type": "boolean"
@@ -372,5 +385,303 @@
         "maxLength": 2000
       }
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "source": {
+            "properties": {
+              "snapshot_complete": {
+                "const": true
+              }
+            },
+            "required": [
+              "snapshot_complete"
+            ]
+          }
+        },
+        "required": [
+          "source"
+        ]
+      },
+      "then": {
+        "properties": {
+          "source": {
+            "required": [
+              "commit_sha",
+              "artifact_path",
+              "blob_sha"
+            ],
+            "properties": {
+              "commit_sha": {
+                "type": "string"
+              },
+              "artifact_path": {
+                "type": "string"
+              },
+              "blob_sha": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "source": {
+            "properties": {
+              "origin": {
+                "enum": [
+                  "fork",
+                  "mirror"
+                ]
+              }
+            },
+            "required": [
+              "origin"
+            ]
+          }
+        },
+        "required": [
+          "source"
+        ]
+      },
+      "then": {
+        "properties": {
+          "source": {
+            "required": [
+              "upstream_url"
+            ],
+            "properties": {
+              "upstream_url": {
+                "type": "string",
+                "pattern": "^https://"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "capabilities": {
+            "properties": {
+              "requires_network": {
+                "const": true
+              }
+            },
+            "required": [
+              "requires_network"
+            ]
+          }
+        },
+        "required": [
+          "capabilities"
+        ]
+      },
+      "then": {
+        "properties": {
+          "execution": {
+            "properties": {
+              "network_mode": {
+                "enum": [
+                  "allowlisted",
+                  "enabled"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "capabilities": {
+            "properties": {
+              "supports_deterministic_replay": {
+                "const": true
+              }
+            },
+            "required": [
+              "supports_deterministic_replay"
+            ]
+          }
+        },
+        "required": [
+          "capabilities"
+        ]
+      },
+      "then": {
+        "properties": {
+          "execution": {
+            "properties": {
+              "deterministic": {
+                "const": true
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "trust": {
+            "properties": {
+              "verification_mode": {
+                "const": "none"
+              }
+            },
+            "required": [
+              "verification_mode"
+            ]
+          }
+        },
+        "required": [
+          "trust"
+        ]
+      },
+      "then": {
+        "properties": {
+          "trust": {
+            "properties": {
+              "verifier_id": {
+                "type": "null"
+              },
+              "verifier_build_sha256": {
+                "type": "null"
+              },
+              "dependencies_fingerprint_sha256": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "trust": {
+            "properties": {
+              "verification_mode": {
+                "enum": [
+                  "replay",
+                  "certificate_verifier",
+                  "independent_reproduction"
+                ]
+              }
+            },
+            "required": [
+              "verification_mode"
+            ]
+          }
+        },
+        "required": [
+          "trust"
+        ]
+      },
+      "then": {
+        "properties": {
+          "trust": {
+            "required": [
+              "verifier_id",
+              "verifier_build_sha256"
+            ],
+            "properties": {
+              "verifier_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "verifier_build_sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "trust": {
+            "properties": {
+              "declared_class": {
+                "enum": [
+                  "formal_kernel",
+                  "independent_verifier"
+                ]
+              }
+            },
+            "required": [
+              "declared_class"
+            ]
+          }
+        },
+        "required": [
+          "trust"
+        ]
+      },
+      "then": {
+        "properties": {
+          "trust": {
+            "properties": {
+              "verification_mode": {
+                "enum": [
+                  "replay",
+                  "certificate_verifier",
+                  "independent_reproduction"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "licensing": {
+            "properties": {
+              "redistribution_reviewed": {
+                "const": true
+              }
+            },
+            "required": [
+              "redistribution_reviewed"
+            ]
+          }
+        },
+        "required": [
+          "licensing"
+        ]
+      },
+      "then": {
+        "properties": {
+          "licensing": {
+            "required": [
+              "spdx_expression",
+              "license_evidence_url"
+            ],
+            "properties": {
+              "spdx_expression": {
+                "type": "string",
+                "minLength": 1
+              },
+              "license_evidence_url": {
+                "type": "string",
+                "pattern": "^https://"
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }
