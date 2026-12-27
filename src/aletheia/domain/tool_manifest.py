@@ -78,6 +78,10 @@ def _check_tree(value: Any, path: str = "$", depth: int = 0) -> None:
         for key, child in value.items():
             if not isinstance(key, str):
                 _fail(path, "INVALID_KEY", "object keys must be strings")
+            try:
+                key.encode("utf-8", errors="strict")
+            except UnicodeEncodeError as exc:
+                raise ManifestValidationError(path, "INVALID_UNICODE", "object keys must contain valid Unicode scalar values") from exc
             _check_tree(child, f"{path}.{key}", depth + 1)
     elif isinstance(value, list):
         if len(value) > MAX_ARRAY_ITEMS:
