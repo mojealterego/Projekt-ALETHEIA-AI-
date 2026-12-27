@@ -34,6 +34,10 @@ class WitnessCheckpointOrderError(RuntimeError):
     """The queued checkpoint does not directly extend the last witnessed root."""
 
 
+class WitnessOutboxIntegrityError(RuntimeError):
+    """The durable witness outbox is inconsistent or no longer safe to use."""
+
+
 class WitnessPublicationState(StrEnum):
     IDLE = "IDLE"
     DELIVERED = "DELIVERED"
@@ -324,6 +328,15 @@ class WitnessPublicationService:
                 idempotency_key=item.idempotency_key,
                 attempts=item.attempts,
                 error_code="CHECKPOINT_CHAIN_CONFLICT",
+            )
+        except WitnessOutboxIntegrityError:
+            self._outbox.mark_failed(item, "LOCAL_HISTORY_INVALID", normalized_time)
+            return WitnessPublicationResult(
+                WitnessPublicationState.FAILED,
+                witness_id=normalized_witness,
+                idempotency_key=item.idempotency_key,
+                attempts=item.attempts,
+                error_code="LOCAL_HISTORY_INVALID",
             )
         except WitnessTransportError as exc:
             if not exc.retryable or item.attempts >= max_attempts:
