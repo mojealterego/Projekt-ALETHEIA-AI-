@@ -1,0 +1,376 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/mojealterego/Projekt-ALETHEIA-AI-/main/schemas/mathematical-tool-manifest.schema.json",
+  "title": "ALETHEIA Mathematical Tool Manifest",
+  "description": "Versioned provenance and trust-boundary manifest for an external mathematical tool, solver, formal kernel, dataset, or verifier. Declared trust is never proof of correctness.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "manifest_version",
+    "tool",
+    "source",
+    "capabilities",
+    "execution",
+    "trust",
+    "licensing"
+  ],
+  "properties": {
+    "manifest_version": {
+      "const": 1
+    },
+    "tool": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "category"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{1,127}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "category": {
+          "enum": [
+            "formal_kernel",
+            "proof_generator",
+            "proof_dataset",
+            "computer_algebra",
+            "numerical_backend",
+            "interval_arithmetic",
+            "optimization_solver",
+            "geometry",
+            "topology",
+            "graph_theory",
+            "number_theory",
+            "pde_hpc",
+            "benchmark",
+            "bibliography",
+            "verifier",
+            "other"
+          ]
+        },
+        "version": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 128
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 2000
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repository_url",
+        "owner",
+        "repository",
+        "origin",
+        "ref"
+      ],
+      "properties": {
+        "repository_url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "owner": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "repository": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "origin": {
+          "enum": [
+            "first_party",
+            "fork",
+            "upstream",
+            "mirror",
+            "dataset",
+            "index",
+            "unknown"
+          ]
+        },
+        "upstream_url": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uri"
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "commit_sha": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9a-f]{40,64}$"
+        },
+        "artifact_path": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 1024
+        },
+        "blob_sha": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "snapshot_complete": {
+          "type": "boolean"
+        }
+      }
+    },
+    "capabilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mathematical_domains",
+        "input_formats",
+        "output_artifacts"
+      ],
+      "properties": {
+        "mathematical_domains": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "input_formats": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "output_artifacts": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "formal_proof",
+              "kernel_trace",
+              "symbolic_result",
+              "exact_finite_result",
+              "numerical_result",
+              "interval_certificate",
+              "optimization_certificate",
+              "geometry_trace",
+              "topology_result",
+              "simulation_result",
+              "dataset_record",
+              "benchmark_result",
+              "conjecture",
+              "counterexample",
+              "other"
+            ]
+          },
+          "uniqueItems": true
+        },
+        "supports_deterministic_replay": {
+          "type": "boolean"
+        },
+        "requires_network": {
+          "type": "boolean"
+        }
+      }
+    },
+    "execution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "runtime",
+        "command_argv",
+        "network_mode",
+        "timeout_seconds",
+        "deterministic"
+      ],
+      "properties": {
+        "runtime": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "runtime_version": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 128
+        },
+        "command_argv": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "maxLength": 4096
+          }
+        },
+        "configuration_sha256": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "environment_sha256": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "timeout_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 86400
+        },
+        "memory_limit_mb": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "network_mode": {
+          "enum": [
+            "disabled",
+            "allowlisted",
+            "enabled"
+          ]
+        },
+        "deterministic": {
+          "type": "boolean"
+        },
+        "seed": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        }
+      }
+    },
+    "trust": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "declared_class",
+        "verification_mode",
+        "status_promotion_allowed"
+      ],
+      "properties": {
+        "declared_class": {
+          "enum": [
+            "untrusted_generator",
+            "untrusted_dataset",
+            "symbolic_engine",
+            "numerical_solver",
+            "interval_backend",
+            "formal_kernel",
+            "independent_verifier",
+            "bibliographic_source",
+            "other"
+          ]
+        },
+        "verification_mode": {
+          "enum": [
+            "none",
+            "replay",
+            "certificate_verifier",
+            "independent_reproduction"
+          ]
+        },
+        "verifier_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 128
+        },
+        "verifier_build_sha256": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "dependencies_fingerprint_sha256": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "status_promotion_allowed": {
+          "const": false
+        },
+        "trust_registry_reference": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 256
+        }
+      }
+    },
+    "licensing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "spdx_expression",
+        "redistribution_reviewed"
+      ],
+      "properties": {
+        "spdx_expression": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 128
+        },
+        "license_evidence_url": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uri"
+        },
+        "redistribution_reviewed": {
+          "type": "boolean"
+        }
+      }
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 2000
+      }
+    }
+  }
+}
