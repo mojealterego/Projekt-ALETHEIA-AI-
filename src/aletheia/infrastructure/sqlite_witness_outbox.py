@@ -285,11 +285,15 @@ class SQLiteWitnessOutbox:
             ).fetchone()
             if exists is None:
                 raise WitnessOutboxSchemaError(f"required outbox table is missing: {table}")
-            actual = tuple(
-                (row["name"], row["type"].upper(), int(row["pk"]))
+            actual = {
+                row["name"]: (row["type"].upper(), int(row["pk"]))
                 for row in self._connection.execute(f"PRAGMA table_info({table})").fetchall()
-            )
-            if actual != wanted:
+            }
+            expected_columns = {
+                name: (column_type, primary_key)
+                for name, column_type, primary_key in wanted
+            }
+            if actual != expected_columns:
                 raise WitnessOutboxSchemaError(f"outbox table columns do not match schema: {table}")
         index = self._connection.execute(
             "SELECT 1 FROM sqlite_schema WHERE type='index' AND name='witness_outbox_ready_idx'"
