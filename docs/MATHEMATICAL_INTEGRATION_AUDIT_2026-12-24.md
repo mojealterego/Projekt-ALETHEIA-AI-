@@ -252,3 +252,25 @@ Dodano do ALETHEIA domenowy moduł `src/aletheia/domain/tool_manifest.py` oraz k
 **Testy:** 34 metody jednostkowe/kontraktowe dodane w `tests/test_tool_manifest.py`. Nie uruchomiono ich pełnym runnerem. Nie ma jeszcze aplikacyjnego rejestratora manifestu, importera plików NME ani replay Lean/Rocq. Implementacja walidacji manifestu nie jest dowodem poprawności narzędzia matematycznego.
 
 **Stan odbioru:** IMPLEMENTED / TESTS AUTHORED / EXECUTION NOT RUN / NME REPLAY NOT IMPLEMENTED.
+
+
+## 11. Aktualizacja rejestracji manifestu w Evidence Ledger — 2026-12-28
+
+Dodano `src/aletheia/application/tool_manifest_registry.py` i publiczne eksporty z `aletheia.application`.
+
+**Zachowanie:**
+- wejściem jest wyłącznie `ValidatedMathematicalToolManifest`; alternatywne `register_json` najpierw uruchamia domenowy walidator;
+- use case buduje `EvidenceRecord` z `ClaimKind.DEFINITION`, stałym producerem i statusem `OPEN`;
+- pełny manifest wraz z kanonicznym digestem, wersją rejestracji i trust-boundary statement trafia do metadanych EvidenceRecord;
+- idempotency key jest domenowo separowany i deterministycznie wyliczany z SHA-256 manifestu;
+- replay odczytuje pierwotny event przez zweryfikowany łańcuch ledgeru i zwraca oryginalny record/sequence z disposition `REPLAYED`, także gdy retry ma inny timestamp;
+- współbieżne identyczne rejestracje zbiegają się do jednego eventu; konflikt, malformed metadata lub niezgodność idempotency index/event kończy się odmową;
+- use case nie akceptuje caller-supplied statusu, atestacji ani dowolnego idempotency key.
+
+**Suite:** 10 metod testowych w `tests/test_tool_manifest_registry.py`, w tym pamięciowy zapis, replay z innym czasem, różne wersje, konflikt z obcym eventem, malformed registration metadata, współbieżność i trwałość po SQLite reopen. Metody są zapisane, ale nieuruchomione.
+
+**Inwentaryzacja `main`:** 352 metody testowe w 19 modułach: 34 walidatora manifestu, 10 rejestracji manifestu i 54 witness. To liczba zdefiniowanych metod, nie wynik wykonania.
+
+**Granica statusu:** rejestracja potwierdza jedynie akceptację metadanych przez walidator i zapis w ledgerze. Nie potwierdza istnienia narzędzia, autentyczności builda, prawa do redystrybucji ani poprawności matematycznej. Importer NME, artefakty certyfikatów i kernel replay pozostają niezaimplementowane.
+
+**Odbiór:** IMPLEMENTED / TESTS AUTHORED / EXECUTION NOT RUN / NME IMPORTER AND REPLAY NOT IMPLEMENTED.
