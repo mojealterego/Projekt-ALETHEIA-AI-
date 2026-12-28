@@ -28,7 +28,8 @@ def tree_object_sha(entries: list[tuple[str, str, str]]) -> str:
         )
         serialized.append((sort_key, raw))
     serialized.sort(key=lambda item: item[0])
-    return hashlib.sha1(b"".join(raw for _, raw in serialized)).hexdigest()
+    body = b"".join(raw for _, raw in serialized)
+    return hashlib.sha1(b"tree " + str(len(body)).encode("ascii") + b"\x00" + body).hexdigest()
 
 
 def snapshot_fixture(
