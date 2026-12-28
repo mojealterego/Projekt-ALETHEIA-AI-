@@ -163,6 +163,23 @@ class MathematicalToolManifestRegistryTests(unittest.TestCase):
             self.registry.register(self.manifest, registered_at=REGISTERED_AT)
         self.assertEqual(len(self.ledger.events()), 1)
 
+    def test_malformed_manifest_registration_metadata_is_a_conflict_not_an_attribute_error(self) -> None:
+        key = self.registry.idempotency_key(self.manifest)
+        from aletheia.domain.evidence import EvidenceRecord
+
+        unrelated = EvidenceRecord(
+            claim_id="malformed.registration",
+            statement="Malformed registration metadata",
+            kind=ClaimKind.CONJECTURE,
+            status=VerificationStatus.OPEN,
+            producer="test",
+            occurred_at=REGISTERED_AT,
+            metadata_json='{"manifest_registration":"not-an-object"}',
+        )
+        self.ledger.append(unrelated, key)
+        with self.assertRaises(ManifestRegistrationConflict):
+            self.registry.register(self.manifest, registered_at=REGISTERED_AT)
+
     def test_concurrent_identical_registration_appends_exactly_one_event(self) -> None:
         with ThreadPoolExecutor(max_workers=8) as executor:
             results = list(executor.map(
