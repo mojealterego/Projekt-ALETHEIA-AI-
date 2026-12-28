@@ -131,8 +131,23 @@ class MathematicalToolManifestRegistry:
 
         try:
             metadata = json.loads(event.record.metadata_json)
-            registration = metadata["manifest_registration"]
+            if not isinstance(metadata, dict):
+                raise TypeError("evidence metadata must be an object")
+            registration = metadata.get("manifest_registration")
+            if not isinstance(registration, dict):
+                raise TypeError("manifest registration metadata must be an object")
+            expected_fields = {
+                "schema_version",
+                "manifest_sha256",
+                "manifest",
+                "trust_boundary",
+                "trust_status_promoted",
+            }
+            if set(registration) != expected_fields:
+                raise ValueError("manifest registration metadata fields do not match schema")
             stored_manifest = registration["manifest"]
+            if not isinstance(stored_manifest, dict):
+                raise TypeError("stored manifest must be an object")
             stored_manifest_json = json.dumps(
                 stored_manifest,
                 ensure_ascii=False,
@@ -142,16 +157,15 @@ class MathematicalToolManifestRegistry:
             )
         except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
             raise ManifestRegistrationConflict(
-                "registration idempotency key belongs to a non-manifest evidence event"
+                "registration idempotency key belongs to a different or malformed evidence event"
             ) from exc
 
+        expected_record = self._record(manifest, event.record.occurred_at)
         if (
-            registration.get("schema_version") != _REGISTRATION_SCHEMA_VERSION
-            or registration.get("manifest_sha256") != manifest.sha256
+            registration["schema_version"] != _REGISTRATION_SCHEMA_VERSION
+            or registration["manifest_sha256"] != manifest.sha256
             or stored_manifest_json != manifest.canonical_json
-            or event.record.status != VerificationStatus.OPEN
-            or event.record.kind != ClaimKind.DEFINITION
-            or event.record.claim_id != f"tool-manifest:{manifest.tool_id}:{manifest.sha256}"
+            or event.record != expected_record
         ):
             raise ManifestRegistrationConflict(
                 "registration idempotency key is already bound to different evidence content"
