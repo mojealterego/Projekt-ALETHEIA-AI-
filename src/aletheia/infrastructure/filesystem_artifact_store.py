@@ -31,7 +31,7 @@ class FilesystemArtifactStore:
         if not isinstance(max_artifact_bytes, int) or isinstance(max_artifact_bytes, bool) or max_artifact_bytes < 1:
             raise ValueError("max_artifact_bytes must be a positive integer")
         raw_root = Path(root).expanduser()
-        if raw_root.exists() and raw_root.is_symlink():
+        if raw_root.is_symlink():
             raise ValueError("artifact store root must not be a symbolic link")
         raw_root.mkdir(parents=True, exist_ok=True, mode=0o700)
         if not raw_root.is_dir():
@@ -48,7 +48,7 @@ class FilesystemArtifactStore:
     def _directory_for(self, sha256_digest: str, *, create: bool) -> Path:
         digest = self._validate_digest(sha256_digest)
         directory = self._root / digest[:2]
-        if directory.exists() and directory.is_symlink():
+        if directory.is_symlink():
             raise ArtifactStoreIntegrityError("artifact shard directory must not be a symbolic link")
         if create:
             directory.mkdir(mode=0o700, exist_ok=True)
@@ -60,7 +60,7 @@ class FilesystemArtifactStore:
         digest = self._validate_digest(sha256_digest)
         directory = self._directory_for(digest, create=create)
         path = directory / digest[2:]
-        if path.exists() and path.is_symlink():
+        if path.is_symlink():
             raise ArtifactStoreIntegrityError("artifact object must not be a symbolic link")
         return path
 
