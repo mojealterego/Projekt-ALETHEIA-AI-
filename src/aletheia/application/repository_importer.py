@@ -355,8 +355,11 @@ class RepositorySnapshotImporter:
             )
         if result.disposition == AppendDisposition.REPLAYED:
             replay = self._existing_import(snapshot, artifacts, idempotency_key)
-            if replay is not None:
-                return replay
+            if replay is None:
+                raise RepositoryImportIntegrityError(
+                    "ledger reported a replay but the original import event could not be verified"
+                )
+            return replay
         return RepositoryImportResult(
             snapshot=snapshot,
             record=record,
