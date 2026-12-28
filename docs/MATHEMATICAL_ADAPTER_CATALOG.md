@@ -2,7 +2,7 @@
 
 **Źródło bazowe:** plik katalog_repozytoriow_matematycznych (2).md, stan opracowania 24.12.2026.
 **Cel:** przełożyć katalog repozytoriów i narzędzi na uporządkowaną mapę integracji ALETHEIA.
-**Status:** katalog architektoniczny i JSON Schema są zapisane; domenowy parser/walidator manifestu v1 został zaimplementowany. Nie ma jeszcze wykonawcy zewnętrznych narzędzi, importera artefaktów NME ani kernel replay; żaden tool manifest nie nadaje statusu zaufania.
+**Status:** katalog architektoniczny, JSON Schema v1, domenowy parser/walidator i aplikacyjna rejestracja w Evidence Ledger są zaimplementowane. Nie ma jeszcze wykonawcy zewnętrznych narzędzi, importera artefaktów NME ani kernel replay; rejestracja manifestu zawsze tworzy status OPEN i nie nadaje statusu zaufania.
 
 ## 1. Reguła integracji
 
@@ -127,7 +127,7 @@ Nie ufać polom zadeklarowanym przez generator; niezależny importer musi ponown
 
 ## 10. Kolejność wdrażania adapterów
 
-1. NME manifest/replay — wersjonowane artefakty i rozdzielenie definicji, generatora, host tests, proof certificate oraz kernel replay. JSON Schema v1 i domenowa walidacja manifestu są zaimplementowane; otwarte pozostają rejestracja w Evidence Ledger, importer źródeł i replay.
+1. NME manifest/replay — wersjonowane artefakty i rozdzielenie definicji, generatora, host tests, proof certificate oraz kernel replay. JSON Schema v1, domenowa walidacja i idempotentna rejestracja metadanych w Evidence Ledger ze statusem OPEN są zaimplementowane; otwarte pozostają importer źródeł, weryfikacja snapshotu/build i replay.
 2. TRS/Problemy-milenijne — ResearchClaim, założenia, kontrprzykłady, zakres i ograniczenia.
 3. MSC2020/Matematyka — taksonomia i spójność identyfikatorów; import nie generuje brakujących kodów.
 4. Lean 4 + Mathlib4 — pinned toolchain i kernel replay.
