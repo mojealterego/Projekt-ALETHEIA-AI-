@@ -2,7 +2,12 @@ from __future__ import annotations
 
 from aletheia.application.ledger import EvidenceLedger
 from aletheia.application.ports import ArtifactStore, RepositorySnapshotSource
-from aletheia.application.repository_importer import RepositoryImportResult, RepositorySnapshotImporter
+from aletheia.application.repository_importer import (
+    RepositoryImportRejected,
+    RepositoryImportResult,
+    RepositorySnapshotImporter,
+)
+from datetime import datetime
 from aletheia.domain.git_snapshot import GitRepositorySnapshot
 
 
@@ -55,7 +60,7 @@ class NewMathEngineSourceImportService:
         commit_sha: str,
         include_paths: tuple[str, ...] | list[str],
         *,
-        imported_at=None,
+        imported_at: datetime | None = None,
     ) -> RepositoryImportResult:
         if not isinstance(owner, str) or not owner:
             raise ValueError("owner must be non-empty text")
