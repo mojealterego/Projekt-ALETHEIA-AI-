@@ -102,3 +102,13 @@ The application registry accepts only the immutable validated-manifest value. It
 On retry, the registry resolves the idempotency key against the verified append-only event chain and compares the complete persisted record with the expected record reconstructed from the stored timestamp and canonical manifest. A key mapped to another record, malformed registration metadata or a mismatched index/event hash fails closed. Concurrent identical requests converge on one ledger event; only the winner reports CREATED and the others return REPLAYED.
 
 This is evidence that ALETHEIA accepted a metadata manifest under its schema, not evidence that the external repository exists, the declared binary/build is genuine, the license permits redistribution, or any proof is correct. The registry does not execute `command_argv`, issue attestations or promote status.
+
+## Pinned repository import security boundary
+
+The repository importer is an untrusted-input boundary. It accepts only a full pinned Git commit SHA and selected relative paths. The NME profile checks the path allowlist and selection size before the network adapter is called. The returned snapshot must match the requested owner/repository/commit/ref exactly, and hydrated blobs must be precisely the selected set with no extras or omissions.
+
+The GitHub adapter contacts only the fixed API host over HTTPS, disables environment proxies, rejects redirects, enforces TLS 1.2+, bounds response sizes and selected object count, rejects duplicate JSON keys/non-standard constants and validates base64. It does not accept a token through argv; authentication is read from the local process environment. Error messages are sanitized.
+
+The domain verifier recomputes the full Git tree and subtree object SHAs using Git object headers and recomputes Git blob SHAs from raw bytes. The local artifact store then computes a separate SHA-256 identity, atomically publishes immutable bytes, verifies reads and refuses symlink traversal at root/shard/object paths. Newly created objects use restrictive permissions; the CLI applies umask 077 while creating the SQLite database and WAL.
+
+No imported Python, shell, Lean, Rocq or other source files are executed. The Evidence Ledger receives one OPEN provenance record only. Neither Git commit identity nor checksum integrity proves code safety, license rights, build authenticity, test validity or mathematical correctness. Proof certificate parsing, isolated tool execution and kernel replay remain separate gates.
