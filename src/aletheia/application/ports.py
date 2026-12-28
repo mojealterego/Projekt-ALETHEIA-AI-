@@ -5,6 +5,7 @@ from enum import StrEnum
 from typing import Protocol
 
 from aletheia.domain.evidence import EvidenceRecord
+from aletheia.domain.git_snapshot import GitRepositorySnapshot
 
 
 class AppendDisposition(StrEnum):
@@ -36,6 +37,19 @@ class ArtifactStore(Protocol):
         raise NotImplementedError  # pragma: no cover - structural Protocol method
 
     def get(self, sha256_digest: str) -> bytes | None:
+        raise NotImplementedError  # pragma: no cover - structural Protocol method
+
+
+class RepositorySnapshotSource(Protocol):
+    """Authenticated adapter that returns a complete pinned Git tree and selected raw blobs."""
+
+    def fetch_snapshot(
+        self,
+        owner: str,
+        repository: str,
+        commit_sha: str,
+        include_paths: tuple[str, ...],
+    ) -> GitRepositorySnapshot:
         raise NotImplementedError  # pragma: no cover - structural Protocol method
 
 
