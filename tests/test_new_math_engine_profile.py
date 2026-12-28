@@ -36,15 +36,15 @@ class NewMathEngineImportProfileTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.temporary.cleanup()
 
-    def test_profile_allowlist_is_limited_to_release_and_msc_source_paths(self) -> None:
-        self.assertIn("README.md", NEW_MATH_ENGINE_ALLOWED_PATH_PREFIXES)
-        self.assertIn("releases/v64/", NEW_MATH_ENGINE_ALLOWED_PATH_PREFIXES)
-        self.assertIn("releases/v65/", NEW_MATH_ENGINE_ALLOWED_PATH_PREFIXES)
-        self.assertIn("src/msc2020-00a05/", NEW_MATH_ENGINE_ALLOWED_PATH_PREFIXES)
-        self.assertNotIn("integrations/", NEW_MATH_ENGINE_ALLOWED_PATH_PREFIXES)
-        self.assertFalse(self.importer._path_is_allowed("integrations/omega-mcp/server.py"))
-        self.assertTrue(self.importer._path_is_allowed("releases/v64/release.json"))
-        self.assertTrue(self.importer._path_is_allowed("src/msc2020-00a05/verify.py"))
+    def test_profile_uses_generic_release_and_source_prefixes_without_private_layout(self) -> None:
+        self.assertEqual(
+            NEW_MATH_ENGINE_ALLOWED_PATH_PREFIXES,
+            ("README.md", "releases/", "src/"),
+        )
+        self.assertFalse(self.importer._path_is_allowed("integrations/server.py"))
+        self.assertFalse(self.importer._path_is_allowed("docs/internal-notes.md"))
+        self.assertTrue(self.importer._path_is_allowed("releases/release.json"))
+        self.assertTrue(self.importer._path_is_allowed("src/suite.py"))
 
     def test_profile_resource_limits_are_bounded(self) -> None:
         self.assertEqual(NEW_MATH_ENGINE_MAX_ARTIFACTS, 64)
