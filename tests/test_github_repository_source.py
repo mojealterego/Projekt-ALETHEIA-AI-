@@ -167,6 +167,25 @@ class GitHubRepositorySourceAdapterTests(unittest.TestCase):
         with self.assertRaisesRegex(GitHubSourcePayloadError, "malformed base64"):
             self.adapter.fetch_snapshot(OWNER, REPOSITORY, COMMIT, ("README.md",))
 
+    def test_tree_entry_limit_is_enforced_before_index_construction_or_blob_fetch(self) -> None:
+        limited = GitHubRepositorySourceAdapter(
+            TOKEN,
+            opener=self.opener,
+            max_tree_entries=1,
+        )
+        with self.assertRaisesRegex(GitHubSourcePayloadError, "tree exceeds the configured entry limit"):
+            limited.fetch_snapshot(OWNER, REPOSITORY, COMMIT, ("README.md",))
+        self.assertEqual(len(self.opener.requests), 2)
+
+    def test_unsafe_selected_paths_and_dot_repository_ids_are_rejected_before_network(self) -> None:
+        for path in ("../secret", "/etc/passwd", r"folder\file", "safe/./path"):
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, "safe relative POSIX"):
+                self.adapter.fetch_snapshot(OWNER, REPOSITORY, COMMIT, (path,))
+        for owner, repository in ((".", REPOSITORY), ("..", REPOSITORY), (OWNER, "..")):
+            with self.subTest(owner=owner, repository=repository), self.assertRaises(ValueError):
+                self.adapter.fetch_snapshot(owner, repository, COMMIT, ("README.md",))
+        self.assertEqual(len(self.opener.requests), 0)
+
     def test_selected_blob_count_limit_is_checked_before_network(self) -> None:
         limited = GitHubRepositorySourceAdapter(
             TOKEN,
