@@ -76,11 +76,7 @@ class NewMathEngineSourceImportService:
             raise ValueError("include_paths must be a non-empty tuple or list")
         if len(include_paths) > NEW_MATH_ENGINE_MAX_ARTIFACTS:
             raise ValueError("include_paths exceeds the NME selected artifact count limit")
-        selected_paths = tuple(include_paths)
-        if any(not isinstance(path, str) or not path for path in selected_paths):
-            raise ValueError("include_paths must contain non-empty strings")
-        if len(set(selected_paths)) != len(selected_paths):
-            raise ValueError("include_paths must not contain duplicates")
+        selected_paths = self._importer.validate_requested_paths(include_paths)
         snapshot = self._source.fetch_snapshot(
             owner,
             repository,
