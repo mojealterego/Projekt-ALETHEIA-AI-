@@ -48,19 +48,23 @@ def import_repository_snapshot(
         artifact_store_path,
         max_artifact_bytes=2 * 1024 * 1024,
     )
-    with SQLiteEvidenceRepository(database_path) as repository_adapter:
-        service = create_new_math_engine_source_import_service(
-            source,
-            EvidenceLedger(repository_adapter),
-            artifact_store,
-        )
-        return service.import_at_commit(
-            owner,
-            repository,
-            commit_sha,
-            tuple(include_paths),
-            imported_at=imported_at,
-        )
+    previous_umask = os.umask(0o077)
+    try:
+        with SQLiteEvidenceRepository(database_path) as repository_adapter:
+            service = create_new_math_engine_source_import_service(
+                source,
+                EvidenceLedger(repository_adapter),
+                artifact_store,
+            )
+            return service.import_at_commit(
+                owner,
+                repository,
+                commit_sha,
+                tuple(include_paths),
+                imported_at=imported_at,
+            )
+    finally:
+        os.umask(previous_umask)
 
 
 def _build_parser() -> argparse.ArgumentParser:
