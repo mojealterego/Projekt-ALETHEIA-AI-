@@ -151,7 +151,12 @@ class GitHubRepositorySourceAdapter:
         try:
             response = self._opener.open(request, timeout=self._timeout_seconds)
         except HTTPError as exc:
-            raise GitHubSourceHTTPError(int(exc.code)) from None
+            status_code = int(exc.code)
+            try:
+                exc.close()
+            except OSError:
+                pass
+            raise GitHubSourceHTTPError(status_code) from None
         except (URLError, TimeoutError, OSError, ssl.SSLError) as exc:
             raise GitHubSourceTransportError(
                 f"GitHub API transport failed ({type(exc).__name__})"
