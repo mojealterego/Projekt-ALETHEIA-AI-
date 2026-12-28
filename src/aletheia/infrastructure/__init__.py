@@ -1,5 +1,10 @@
 """Infrastructure adapters for simulations, durable storage, migrations, and recovery."""
 
+from aletheia.infrastructure.filesystem_artifact_store import (
+    ArtifactStoreError,
+    ArtifactStoreIntegrityError,
+    FilesystemArtifactStore,
+)
 from aletheia.infrastructure.memory import InMemoryEvidenceRepository
 from aletheia.infrastructure.migration_backup import (
     InvalidMigrationBackup,
@@ -32,6 +37,9 @@ from aletheia.infrastructure.sqlite_witness_outbox import (
 from aletheia.infrastructure.witness_http import HttpTransparencyWitness
 
 __all__ = [
+    "ArtifactStoreError",
+    "ArtifactStoreIntegrityError",
+    "FilesystemArtifactStore",
     "AnchorRegistryIntegrityError",
     "AnchorRepositoryClosed",
     "AnchorSchemaVersionError",
