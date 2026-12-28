@@ -128,7 +128,7 @@ Rdzeń domenowy ma być mały i możliwy do przeniesienia do Rust po ustabilizow
 
 The validator enforces HTTPS-only repository/licence evidence URLs, GitHub owner/repository identity, safe relative artifact paths, complete snapshot requirements, bounded argv/time/memory/network declaration, deterministic replay consistency, verifier identity for non-trivial verification modes, and a hard `status_promotion_allowed = false` rule. `command_argv` is stored as declarative metadata only; this domain module never launches it.
 
-This is not yet a tool executor, source importer, Evidence Ledger registration use case, proof checker or kernel replay. A validated manifest proves only that the metadata is structurally and semantically admissible under this schema; it does not prove that the declared tool exists, is correctly built, is licensed for redistribution, or returns correct mathematical results.
+This is not yet a tool executor, source importer, proof checker or kernel replay. Evidence Ledger registration is implemented separately and records only OPEN metadata evidence. A validated manifest proves only that the metadata is structurally and semantically admissible under this schema; it does not prove that the declared tool exists, is correctly built, is licensed for redistribution, or returns correct mathematical results.
 
 ## Evidence Ledger registration for mathematical tool manifests
 
