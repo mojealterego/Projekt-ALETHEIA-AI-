@@ -1,5 +1,6 @@
 """Application use cases and outbound ports."""
 
+from aletheia.application.ports import ArtifactStore
 from aletheia.application.transitions import (
     ClaimAlreadyExists,
     ConcurrentClaimUpdate,
@@ -7,6 +8,14 @@ from aletheia.application.transitions import (
     ClaimLifecycle,
     ClaimNotFound,
     InvalidClaimTransition,
+)
+from aletheia.application.repository_importer import (
+    ImportedArtifact,
+    RepositoryImportConflict,
+    RepositoryImportIntegrityError,
+    RepositoryImportRejected,
+    RepositoryImportResult,
+    RepositorySnapshotImporter,
 )
 from aletheia.application.tool_manifest_registry import (
     ManifestRegistration,
@@ -35,12 +44,19 @@ from aletheia.application.witness import (
 )
 
 __all__ = [
+    "ArtifactStore",
     "ClaimAlreadyExists",
     "ConcurrentClaimUpdate",
     "ClaimIdentityChanged",
     "ClaimLifecycle",
     "ClaimNotFound",
     "InvalidClaimTransition",
+    "ImportedArtifact",
+    "RepositoryImportConflict",
+    "RepositoryImportIntegrityError",
+    "RepositoryImportRejected",
+    "RepositoryImportResult",
+    "RepositorySnapshotImporter",
     "ManifestRegistration",
     "ManifestRegistrationConflict",
     "ManifestRegistrationIntegrityError",
