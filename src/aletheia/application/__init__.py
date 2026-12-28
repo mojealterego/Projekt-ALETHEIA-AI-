@@ -8,6 +8,12 @@ from aletheia.application.transitions import (
     ClaimNotFound,
     InvalidClaimTransition,
 )
+from aletheia.application.tool_manifest_registry import (
+    ManifestRegistration,
+    ManifestRegistrationConflict,
+    ManifestRegistrationIntegrityError,
+    MathematicalToolManifestRegistry,
+)
 from aletheia.application.verification_policy import (
     TrustedVerifier,
     VerificationPolicy,
@@ -35,6 +41,10 @@ __all__ = [
     "ClaimLifecycle",
     "ClaimNotFound",
     "InvalidClaimTransition",
+    "ManifestRegistration",
+    "ManifestRegistrationConflict",
+    "ManifestRegistrationIntegrityError",
+    "MathematicalToolManifestRegistry",
     "TrustedVerifier",
     "VerificationPolicy",
     "VerificationRejected",
