@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 from aletheia.application.ledger import EvidenceLedger
-from aletheia.application.ports import ArtifactStore
-from aletheia.application.repository_importer import RepositorySnapshotImporter
+from aletheia.application.ports import ArtifactStore, RepositorySnapshotSource
+from aletheia.application.repository_importer import RepositoryImportResult, RepositorySnapshotImporter
+from aletheia.domain.git_snapshot import GitRepositorySnapshot
 
 
 NEW_MATH_ENGINE_ALLOWED_PATH_PREFIXES = (
@@ -31,3 +32,67 @@ def create_new_math_engine_importer(
         max_total_artifact_bytes=NEW_MATH_ENGINE_MAX_TOTAL_ARTIFACT_BYTES,
         max_tree_entries=NEW_MATH_ENGINE_MAX_TREE_ENTRIES,
     )
+
+
+class NewMathEngineSourceImportService:
+    """Compose the authenticated source port, strict NME profile and Evidence Ledger."""
+
+    def __init__(
+        self,
+        source: RepositorySnapshotSource,
+        ledger: EvidenceLedger,
+        artifact_store: ArtifactStore,
+    ) -> None:
+        if not callable(getattr(source, "fetch_snapshot", None)):
+            raise TypeError("source must implement fetch_snapshot")
+        self._source = source
+        self._importer = create_new_math_engine_importer(ledger, artifact_store)
+
+    def import_at_commit(
+        self,
+        owner: str,
+        repository: str,
+        commit_sha: str,
+        include_paths: tuple[str, ...] | list[str],
+        *,
+        imported_at=None,
+    ) -> RepositoryImportResult:
+        if not isinstance(owner, str) or not owner:
+            raise ValueError("owner must be non-empty text")
+        if not isinstance(repository, str) or not repository:
+            raise ValueError("repository must be non-empty text")
+        if (
+            not isinstance(commit_sha, str)
+            or len(commit_sha) != 40
+            or any(character not in "0123456789abcdef" for character in commit_sha)
+        ):
+            raise ValueError("commit_sha must be a pinned lowercase 40-character Git SHA-1")
+        if not isinstance(include_paths, (tuple, list)) or not include_paths:
+            raise ValueError("include_paths must be a non-empty tuple or list")
+        selected_paths = tuple(include_paths)
+        snapshot = self._source.fetch_snapshot(
+            owner,
+            repository,
+            commit_sha,
+            selected_paths,
+        )
+        if not isinstance(snapshot, GitRepositorySnapshot):
+            raise TypeError("repository source must return a verified GitRepositorySnapshot")
+        if (
+            snapshot.owner.casefold() != owner.casefold()
+            or snapshot.repository.casefold() != repository.casefold()
+            or snapshot.commit_sha != commit_sha
+            or snapshot.ref != f"commit:{commit_sha}"
+        ):
+            raise RepositoryImportRejected(
+                "repository source returned a snapshot that does not match the requested owner/repository/commit pin"
+            )
+        return self._importer.import_snapshot(snapshot, imported_at=imported_at)
+
+
+def create_new_math_engine_source_import_service(
+    source: RepositorySnapshotSource,
+    ledger: EvidenceLedger,
+    artifact_store: ArtifactStore,
+) -> NewMathEngineSourceImportService:
+    return NewMathEngineSourceImportService(source, ledger, artifact_store)
