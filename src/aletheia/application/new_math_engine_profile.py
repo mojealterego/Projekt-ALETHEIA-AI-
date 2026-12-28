@@ -7,9 +7,8 @@ from aletheia.application.repository_importer import RepositorySnapshotImporter
 
 NEW_MATH_ENGINE_ALLOWED_PATH_PREFIXES = (
     "README.md",
-    "releases/v64/",
-    "releases/v65/",
-    "src/msc2020-00a05/",
+    "releases/",
+    "src/",
 )
 
 NEW_MATH_ENGINE_MAX_ARTIFACTS = 64
