@@ -11,6 +11,7 @@ from aletheia.application.new_math_engine_profile import (
     NEW_MATH_ENGINE_MAX_ARTIFACTS,
     NEW_MATH_ENGINE_MAX_SINGLE_ARTIFACT_BYTES,
     NEW_MATH_ENGINE_MAX_TOTAL_ARTIFACT_BYTES,
+    NewMathEngineSourceImportService,
     create_new_math_engine_importer,
 )
 from aletheia.application.ports import AppendDisposition
@@ -22,6 +23,16 @@ from test_git_snapshot import snapshot_fixture
 
 
 IMPORTED_AT = datetime(2026, 12, 28, 6, 30, tzinfo=timezone.utc)
+
+
+class FakeSnapshotSource:
+    def __init__(self, snapshot) -> None:
+        self.snapshot = snapshot
+        self.calls = []
+
+    def fetch_snapshot(self, owner, repository, commit_sha, include_paths):
+        self.calls.append((owner, repository, commit_sha, tuple(include_paths)))
+        return self.snapshot
 
 
 class NewMathEngineImportProfileTests(unittest.TestCase):
@@ -69,6 +80,73 @@ class NewMathEngineImportProfileTests(unittest.TestCase):
         self.assertEqual(result.record.status, VerificationStatus.OPEN)
         self.assertEqual(len(result.artifacts), 1)
         self.assertEqual(result.artifacts[0].path, "README.md")
+
+    def test_end_to_end_source_import_is_pinned_and_creates_open_ledger_event(self) -> None:
+        pinned = type(self.snapshot)(
+            repository_url=self.snapshot.repository_url,
+            owner=self.snapshot.owner,
+            repository=self.snapshot.repository,
+            ref=f"commit:{self.snapshot.commit_sha}",
+            commit_sha=self.snapshot.commit_sha,
+            tree_sha=self.snapshot.tree_sha,
+            entries=self.snapshot.entries,
+            hydrated_blobs=(self.snapshot.blob_for("README.md"),),
+        )
+        source = FakeSnapshotSource(pinned)
+        service = NewMathEngineSourceImportService(source, self.ledger, self.store)
+        result = service.import_at_commit(
+            pinned.owner,
+            pinned.repository,
+            pinned.commit_sha,
+            ("README.md",),
+            imported_at=IMPORTED_AT,
+        )
+        self.assertEqual(source.calls, [
+            (pinned.owner, pinned.repository, pinned.commit_sha, ("README.md",))
+        ])
+        self.assertEqual(result.record.status, VerificationStatus.OPEN)
+        self.assertEqual(result.append_result.disposition, AppendDisposition.CREATED)
+        self.assertEqual(self.store.get(result.artifacts[0].sha256), pinned.blob_for("README.md").content)
+
+    def test_end_to_end_import_rejects_source_that_returns_another_commit(self) -> None:
+        wrong = type(self.snapshot)(
+            repository_url=self.snapshot.repository_url,
+            owner=self.snapshot.owner,
+            repository=self.snapshot.repository,
+            ref=f"commit:{'f' * 40}",
+            commit_sha="f" * 40,
+            tree_sha=self.snapshot.tree_sha,
+            entries=self.snapshot.entries,
+            hydrated_blobs=(self.snapshot.blob_for("README.md"),),
+        )
+        service = NewMathEngineSourceImportService(
+            FakeSnapshotSource(wrong),
+            self.ledger,
+            self.store,
+        )
+        with self.assertRaisesRegex(RepositoryImportRejected, "does not match the requested"):
+            service.import_at_commit(
+                self.snapshot.owner,
+                self.snapshot.repository,
+                self.snapshot.commit_sha,
+                ("README.md",),
+                imported_at=IMPORTED_AT,
+            )
+        self.assertEqual(len(self.ledger.events()), 0)
+
+    def test_end_to_end_import_rejects_unpinned_branch_names_before_source_access(self) -> None:
+        source = FakeSnapshotSource(self.snapshot)
+        service = NewMathEngineSourceImportService(source, self.ledger, self.store)
+        with self.assertRaisesRegex(ValueError, "pinned lowercase"):
+            service.import_at_commit(
+                self.snapshot.owner,
+                self.snapshot.repository,
+                "main",
+                ("README.md",),
+                imported_at=IMPORTED_AT,
+            )
+        self.assertEqual(source.calls, [])
+        self.assertEqual(len(self.ledger.events()), 0)
 
     def test_non_profile_documentation_path_is_rejected(self) -> None:
         with self.assertRaisesRegex(RepositoryImportRejected, "outside the configured allowlist"):
