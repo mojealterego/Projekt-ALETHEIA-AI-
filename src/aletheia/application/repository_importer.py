@@ -130,6 +130,33 @@ class RepositorySnapshotImporter:
             for prefix in self._allowed_path_prefixes
         )
 
+    def validate_requested_paths(self, paths: Sequence[str]) -> tuple[str, ...]:
+        """Validate explicit artifact selection before a source adapter performs network I/O."""
+        if not isinstance(paths, (tuple, list)) or not paths:
+            raise ValueError("requested paths must be a non-empty tuple or list")
+        if len(paths) > self._max_artifacts:
+            raise RepositoryImportRejected("requested paths exceed the configured artifact count limit")
+        normalized: list[str] = []
+        for path in paths:
+            if not isinstance(path, str) or not path or len(path) > 1024:
+                raise RepositoryImportRejected("requested artifact path must be non-empty text of at most 1024 characters")
+            if (
+                path.startswith("/")
+                or "\\" in path
+                or "\x00" in path
+                or any(ord(character) < 32 or ord(character) == 127 for character in path)
+                or any(segment in {"", ".", ".."} for segment in path.split("/"))
+            ):
+                raise RepositoryImportRejected(f"requested artifact path is unsafe: {path!r}")
+            if path in normalized:
+                raise ValueError("requested artifact paths must be unique")
+            if not self._path_is_allowed(path):
+                raise RepositoryImportRejected(
+                    f"artifact path is outside the configured allowlist: {path}"
+                )
+            normalized.append(path)
+        return tuple(normalized)
+
     def _describe_artifacts(self, snapshot: GitRepositorySnapshot) -> tuple[ImportedArtifact, ...]:
         if len(snapshot.entries) > self._max_tree_entries:
             raise RepositoryImportRejected("repository tree exceeds the configured entry limit")
