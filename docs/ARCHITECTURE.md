@@ -128,7 +128,7 @@ Rdzeń domenowy ma być mały i możliwy do przeniesienia do Rust po ustabilizow
 
 The validator enforces HTTPS-only repository/licence evidence URLs, GitHub owner/repository identity, safe relative artifact paths, complete snapshot requirements, bounded argv/time/memory/network declaration, deterministic replay consistency, verifier identity for non-trivial verification modes, and a hard `status_promotion_allowed = false` rule. `command_argv` is stored as declarative metadata only; this domain module never launches it.
 
-This is not yet a tool executor, source importer, proof checker or kernel replay. Evidence Ledger registration is implemented separately and records only OPEN metadata evidence. A validated manifest proves only that the metadata is structurally and semantically admissible under this schema; it does not prove that the declared tool exists, is correctly built, is licensed for redistribution, or returns correct mathematical results.
+This is not yet a tool executor, proof checker or kernel replay. Pinned source import is implemented as a separate application/infrastructure pipeline and records only OPEN provenance evidence. Evidence Ledger manifest registration remains a separate use case. A validated manifest proves only that the metadata is structurally and semantically admissible under this schema; it does not prove that the declared tool exists, is correctly built, is licensed for redistribution, or returns correct mathematical results.
 
 ## Evidence Ledger registration for mathematical tool manifests
 
@@ -137,3 +137,16 @@ This is not yet a tool executor, source importer, proof checker or kernel replay
 The complete canonical manifest is retained under `metadata.manifest_registration.manifest` together with its SHA-256, registration schema version and explicit trust-boundary statement. The record references the repository URL and `sha256:<manifest-hash>`. The idempotency key is domain-separated and derived from the manifest digest. A replay looks up the original event in the verified ledger event chain and returns the original record/sequence with disposition `REPLAYED`, even when the retry request has a different registration timestamp. A reused key bound to unrelated or malformed evidence is rejected as a conflict; a missing/mismatched event behind the idempotency index is treated as an integrity error.
 
 The use case never accepts caller-supplied status, attestations or arbitrary idempotency keys. It cannot mark the tool trusted, execute `command_argv`, confirm source availability, verify a build, approve redistribution or establish mathematical correctness. Those require separate importer, build/provenance checks, sandbox execution and verifier/replay flows.
+
+## Pinned Git repository source import
+
+The source import pipeline has four layers:
+
+- `GitHubRepositorySourceAdapter` is a read-only HTTPS adapter. It requires a full commit SHA, disables ambient proxies, rejects redirects, requires TLS 1.2+, bounds metadata/blob sizes, rejects malformed JSON/base64 and refuses truncated recursive trees.
+- `GitRepositorySnapshot` validates the complete recursive tree. It recomputes Git tree object identities including the Git object header, verifies subtrees and recomputes Git blob identities from hydrated raw bytes. Only regular blobs can be hydrated; symlinks and gitlinks cannot be imported as files.
+- `RepositorySnapshotImporter` checks the explicit selected path set against the allowlist before persistence, enforces count/per-file/aggregate limits, stores files through `ArtifactStore`, verifies read-back SHA-256 and appends a deterministic idempotent `EvidenceRecord` with status OPEN.
+- `FilesystemArtifactStore` provides atomic immutable SHA-256 objects. Existing objects are never replaced; corruption or symlinks fail closed.
+
+The NME profile exposes only generic `README.md`, `releases/` and `src/` prefixes and requires every path to be explicitly selected. Its default limits are 64 selected blobs, 2 MiB per blob, 8 MiB aggregate and 10,000 tree entries. The application service checks the requested allowlist before calling the source adapter and checks that the returned hydrated blob set exactly matches the request. The CLI `aletheia-import-nme` reads a read-only token from `GITHUB_TOKEN` or `GH_TOKEN`, stores a local SQLite ledger and artifact directory, uses restrictive process umask for new SQLite/WAL files, and never executes imported source.
+
+Importing proves only the provenance and byte identity of selected files at a pinned commit. It does not interpret license terms, verify a build, run tests from the source repository, check mathematical certificates, or replay proofs. The import record always remains OPEN. CLI and importer regression tests are authored but have not been executed on the current HEAD.
