@@ -118,7 +118,7 @@ class GitRepositorySnapshot:
 
     def __post_init__(self) -> None:
         for field, value in (("owner", self.owner), ("repository", self.repository)):
-            if not isinstance(value, str) or _OWNER_OR_REPO.fullmatch(value) is None:
+            if not isinstance(value, str) or value in {".", ".."} or _OWNER_OR_REPO.fullmatch(value) is None:
                 _error("INVALID_REPOSITORY_ID", f"{field} is not a valid GitHub owner/repository identifier")
         if not isinstance(self.repository_url, str):
             _error("INVALID_REPOSITORY_URL", "repository_url must be text")
