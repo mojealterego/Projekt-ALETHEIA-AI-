@@ -112,7 +112,7 @@ class GitHubRepositorySourceAdapterTests(unittest.TestCase):
         )
         self.assertEqual(snapshot.commit_sha, COMMIT)
         self.assertEqual(snapshot.tree_sha, self.opener.snapshot.tree_sha)
-        self.assertEqual(snapshot.snapshot_sha256, self.opener.snapshot.snapshot_sha256)
+        self.assertEqual(snapshot.ref, f"commit:{COMMIT}")
         self.assertEqual({blob.path for blob in snapshot.hydrated_blobs}, {"README.md", "docs/spec.txt"})
         self.assertEqual(len(self.opener.requests), 4)
 
@@ -166,6 +166,34 @@ class GitHubRepositorySourceAdapterTests(unittest.TestCase):
         self.opener.blob_payloads["README.md"]["content"] = "***not-base64***"
         with self.assertRaisesRegex(GitHubSourcePayloadError, "malformed base64"):
             self.adapter.fetch_snapshot(OWNER, REPOSITORY, COMMIT, ("README.md",))
+
+    def test_selected_blob_count_limit_is_checked_before_network(self) -> None:
+        limited = GitHubRepositorySourceAdapter(
+            TOKEN,
+            opener=self.opener,
+            max_selected_blobs=1,
+        )
+        with self.assertRaisesRegex(ValueError, "selected-blob count limit"):
+            limited.fetch_snapshot(OWNER, REPOSITORY, COMMIT, ("README.md", "docs/spec.txt"))
+        self.assertEqual(len(self.opener.requests), 0)
+
+    def test_aggregate_blob_bytes_limit_is_checked_before_exceeding_limit(self) -> None:
+        limited = GitHubRepositorySourceAdapter(
+            TOKEN,
+            opener=self.opener,
+            max_total_blob_bytes=5,
+        )
+        with self.assertRaisesRegex(GitHubSourcePayloadError, "aggregate byte limit"):
+            limited.fetch_snapshot(OWNER, REPOSITORY, COMMIT, ("README.md", "docs/spec.txt"))
+        self.assertEqual(len(self.opener.requests), 2)
+
+    def test_metadata_limit_must_fit_the_maximum_base64_blob_response(self) -> None:
+        with self.assertRaisesRegex(ValueError, "accommodate base64"):
+            GitHubRepositorySourceAdapter(
+                TOKEN,
+                max_metadata_bytes=1024,
+                max_blob_bytes=2048,
+            )
 
     def test_blob_resource_limit_is_checked_before_blob_download(self) -> None:
         limited = GitHubRepositorySourceAdapter(TOKEN, opener=self.opener, max_blob_bytes=1)
