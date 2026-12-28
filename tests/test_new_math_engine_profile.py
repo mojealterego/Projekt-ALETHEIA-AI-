@@ -134,6 +134,60 @@ class NewMathEngineImportProfileTests(unittest.TestCase):
             )
         self.assertEqual(len(self.ledger.events()), 0)
 
+    def test_end_to_end_import_rejects_source_that_returns_unrequested_blobs(self) -> None:
+        original = self.snapshot
+        pinned_with_extra_blob = type(original)(
+            repository_url=original.repository_url,
+            owner=original.owner,
+            repository=original.repository,
+            ref=f"commit:{original.commit_sha}",
+            commit_sha=original.commit_sha,
+            tree_sha=original.tree_sha,
+            entries=original.entries,
+            hydrated_blobs=original.hydrated_blobs,
+        )
+        service = NewMathEngineSourceImportService(
+            FakeSnapshotSource(pinned_with_extra_blob),
+            self.ledger,
+            self.store,
+        )
+        with self.assertRaisesRegex(RepositoryImportRejected, "blob set different"):
+            service.import_at_commit(
+                original.owner,
+                original.repository,
+                original.commit_sha,
+                ("README.md",),
+                imported_at=IMPORTED_AT,
+            )
+        self.assertEqual(len(self.ledger.events()), 0)
+
+    def test_end_to_end_import_rejects_missing_requested_blobs(self) -> None:
+        original = self.snapshot
+        readme_only = type(original)(
+            repository_url=original.repository_url,
+            owner=original.owner,
+            repository=original.repository,
+            ref=f"commit:{original.commit_sha}",
+            commit_sha=original.commit_sha,
+            tree_sha=original.tree_sha,
+            entries=original.entries,
+            hydrated_blobs=(original.blob_for("README.md"),),
+        )
+        service = NewMathEngineSourceImportService(
+            FakeSnapshotSource(readme_only),
+            self.ledger,
+            self.store,
+        )
+        with self.assertRaisesRegex(RepositoryImportRejected, "blob set different"):
+            service.import_at_commit(
+                original.owner,
+                original.repository,
+                original.commit_sha,
+                ("README.md", "docs/spec.txt"),
+                imported_at=IMPORTED_AT,
+            )
+        self.assertEqual(len(self.ledger.events()), 0)
+
     def test_end_to_end_import_rejects_unpinned_branch_names_before_source_access(self) -> None:
         source = FakeSnapshotSource(self.snapshot)
         service = NewMathEngineSourceImportService(source, self.ledger, self.store)
