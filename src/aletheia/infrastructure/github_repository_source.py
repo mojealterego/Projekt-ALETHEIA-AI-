@@ -24,6 +24,7 @@ _GITHUB_API = "https://api.github.com"
 _GITHUB_API_VERSION = "2022-11-28"
 _OWNER_OR_REPO = re.compile(r"^[A-Za-z0-9_.-]{1,100}$")
 _GIT_SHA1 = re.compile(r"^[0-9a-f]{40}$")
+_DEFAULT_MAX_TREE_ENTRIES = 10_000
 _DEFAULT_TIMEOUT_SECONDS = 15.0
 _DEFAULT_MAX_METADATA_BYTES = 5 * 1024 * 1024
 _DEFAULT_MAX_BLOB_BYTES = 2 * 1024 * 1024
@@ -88,6 +89,7 @@ class GitHubRepositorySourceAdapter:
         max_blob_bytes: int = _DEFAULT_MAX_BLOB_BYTES,
         max_selected_blobs: int = _DEFAULT_MAX_SELECTED_BLOBS,
         max_total_blob_bytes: int = _DEFAULT_MAX_TOTAL_BLOB_BYTES,
+        max_tree_entries: int = _DEFAULT_MAX_TREE_ENTRIES,
         opener: Any | None = None,
     ) -> None:
         if not isinstance(token, str) or not token or token != token.strip():
@@ -110,6 +112,8 @@ class GitHubRepositorySourceAdapter:
             raise ValueError("max_selected_blobs must be between 1 and 1024")
         if type(max_total_blob_bytes) is not int or not 1 <= max_total_blob_bytes <= 256 * 1024 * 1024:
             raise ValueError("max_total_blob_bytes must be between 1 byte and 256 MiB")
+        if type(max_tree_entries) is not int or not 1 <= max_tree_entries <= 200_000:
+            raise ValueError("max_tree_entries must be between 1 and 200000")
         required_json_bytes = (max_blob_bytes * 4 + 2) // 3 + _BLOB_JSON_OVERHEAD_BYTES
         if required_json_bytes > max_metadata_bytes:
             raise ValueError("max_metadata_bytes must accommodate base64 encoding of max_blob_bytes")
@@ -120,6 +124,7 @@ class GitHubRepositorySourceAdapter:
         self._max_blob_bytes = max_blob_bytes
         self._max_selected_blobs = max_selected_blobs
         self._max_total_blob_bytes = max_total_blob_bytes
+        self._max_tree_entries = max_tree_entries
         if opener is None:
             context = ssl.create_default_context()
             context.minimum_version = ssl.TLSVersion.TLSv1_2
@@ -142,9 +147,9 @@ class GitHubRepositorySourceAdapter:
 
     @staticmethod
     def _validate_repository_id(owner: str, repository: str) -> None:
-        if not isinstance(owner, str) or _OWNER_OR_REPO.fullmatch(owner) is None:
+        if not isinstance(owner, str) or _OWNER_OR_REPO.fullmatch(owner) is None or owner in {".", ".."}:
             raise ValueError("owner must be a valid GitHub owner identifier")
-        if not isinstance(repository, str) or _OWNER_OR_REPO.fullmatch(repository) is None:
+        if not isinstance(repository, str) or _OWNER_OR_REPO.fullmatch(repository) is None or repository in {".", ".."}:
             raise ValueError("repository must be a valid GitHub repository identifier")
 
     @staticmethod
@@ -259,6 +264,13 @@ class GitHubRepositorySourceAdapter:
         for path in include_paths:
             if not isinstance(path, str) or not path or "\x00" in path:
                 raise ValueError("include_paths must contain non-empty paths without NUL")
+            if (
+                path.startswith("/")
+                or "\\" in path
+                or any(segment in {"", ".", ".."} for segment in path.split("/"))
+                or any(ord(character) < 32 or ord(character) == 127 for character in path)
+            ):
+                raise ValueError("include_paths must contain safe relative POSIX paths")
             if path in normalized_paths:
                 raise ValueError("include_paths must not contain duplicates")
             normalized_paths.append(path)
@@ -285,6 +297,8 @@ class GitHubRepositorySourceAdapter:
         raw_entries = tree_payload.get("tree")
         if not isinstance(raw_entries, list):
             raise GitHubSourcePayloadError("GitHub recursive tree response has no tree array")
+        if len(raw_entries) > self._max_tree_entries:
+            raise GitHubSourcePayloadError("GitHub recursive tree exceeds the configured entry limit")
 
         indexed: dict[str, GitTreeEntry] = {}
         for index, raw in enumerate(raw_entries):
