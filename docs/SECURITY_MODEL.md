@@ -93,3 +93,12 @@ Tool manifests are untrusted metadata. The parser rejects duplicate JSON keys, n
 The manifest field `trust.status_promotion_allowed` is fixed to `false`. A tool cannot self-declare FORMALLY_CHECKED or INDEPENDENTLY_CHECKED. Verification mode metadata requires a verifier identifier and build SHA-256, but those declarations are not themselves trusted attestations. A later Evidence Ledger registration flow must independently verify artifact hashes, verifier signatures, build/dependency fingerprints and replay results before any claim status transition.
 
 The SPDX expression is metadata only. Redistribution review requires a license evidence URL, but the manifest parser does not perform legal interpretation or guarantee that a license grants redistribution rights.
+
+
+## Manifest registration trust boundary
+
+The application registry accepts only the immutable validated-manifest value. It constructs its own EvidenceRecord with status `OPEN`, a fixed producer, a stable claim identity and a deterministic domain-separated idempotency key. Caller-provided manifests cannot inject status, attestations or a custom idempotency key.
+
+On retry, the registry resolves the idempotency key against the verified append-only event chain and compares the complete persisted record with the expected record reconstructed from the stored timestamp and canonical manifest. A key mapped to another record, malformed registration metadata or a mismatched index/event hash fails closed. Concurrent identical requests converge on one ledger event; only the winner reports CREATED and the others return REPLAYED.
+
+This is evidence that ALETHEIA accepted a metadata manifest under its schema, not evidence that the external repository exists, the declared binary/build is genuine, the license permits redistribution, or any proof is correct. The registry does not execute `command_argv`, issue attestations or promote status.
