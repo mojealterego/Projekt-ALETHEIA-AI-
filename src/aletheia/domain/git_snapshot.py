@@ -25,7 +25,7 @@ def _error(code: str, message: str) -> None:
 
 
 def _sha1(value: bytes) -> str:
-    return hashlib.sha1(value).hexdigest()
+    return hashlib.sha1(value, usedforsecurity=False).hexdigest()
 
 
 def _validate_sha1(value: Any, field: str) -> str:
@@ -122,13 +122,17 @@ class GitRepositorySnapshot:
                 _error("INVALID_REPOSITORY_ID", f"{field} is not a valid GitHub owner/repository identifier")
         if not isinstance(self.repository_url, str):
             _error("INVALID_REPOSITORY_URL", "repository_url must be text")
-        parsed = urlsplit(self.repository_url)
+        try:
+            parsed = urlsplit(self.repository_url)
+            parsed_port = parsed.port
+        except ValueError as exc:
+            raise RepositorySnapshotError("repository_url contains an invalid port [INVALID_REPOSITORY_URL]") from exc
         if (
             parsed.scheme != "https"
             or parsed.hostname != "github.com"
             or parsed.username is not None
             or parsed.password is not None
-            or parsed.port not in (None, 443)
+            or parsed_port not in (None, 443)
             or parsed.query
             or parsed.fragment
             or parsed.path.rstrip("/") != f"/{self.owner}/{self.repository}"
