@@ -195,7 +195,8 @@ class GitRepositorySnapshot:
                 raw_entry = mode.encode("ascii") + b" " + name_bytes + b"\x00" + bytes.fromhex(object_sha)
                 serialized.append((sort_key, raw_entry))
             serialized.sort(key=lambda item: item[0])
-            digest = _sha1(b"".join(raw for _, raw in serialized))
+            tree_body = b"".join(raw for _, raw in serialized)
+            digest = _sha1(b"tree " + str(len(tree_body)).encode("ascii") + b"\x00" + tree_body)
             computed_trees[prefix] = digest
             return digest
 
