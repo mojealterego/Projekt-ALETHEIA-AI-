@@ -88,9 +88,17 @@ Zasada wykonania: punkt po punkcie, bez przeskakiwania warunków akceptacji. Zak
 - [x] Deterministyczny idempotency key z SHA-256 manifestu; replay zwraca oryginalny event po reopen i przy innym registered_at; obca kolizja klucza jest odrzucana.
 - [x] 10 testów rejestracji: OPEN, pełne metadane, invalid input, idempotent replay, różne wersje, kolizja, malformed metadata, współbieżność i SQLite reopen; testy zapisane, ale nieuruchomione.
 - [ ] Uruchomić testy manifestu i pełny runner na aktualnym checkoutcie; potwierdzić zgodność walidatora z JSON Schema 2020-12.
-- [ ] Importer źródeł i artefaktów New Math Engine, weryfikacja rzeczywistego snapshotu/commit/blob SHA i manifestów celów.
-- [ ] Adapter NME proof certificate i kernel replay; brak automatycznej promocji statusu.
-- [ ] Zintegrować walidator z importerem źródeł i artefaktów: rzeczywisty snapshot checkout, weryfikacja commit/blob SHA, licencja, runtime i build fingerprint.
+- [x] Domenowy `GitRepositorySnapshot`: weryfikacja pełnego drzewa Git z poprawnym nagłówkiem obiektu, SHA-1 root/subtree i SHA-1 wybranych Git blobów; odmowa truncation, duplicate paths, brakujących katalogów nadrzędnych, traversal, symlinków i gitlinków.
+- [x] `FilesystemArtifactStore`: niezmienny magazyn SHA-256, atomowy zapis bez nadpisywania, ponowna kontrola odczytu, limity, ochrona symlinków i prywatne uprawnienia.
+- [x] `GitHubRepositorySourceAdapter`: read-only HTTPS API, pełny commit SHA, recursive tree bez truncation, pobieranie wybranych blobów po Git SHA, ponowne lokalne obliczenie tree/blob SHA, strict JSON/base64, brak proxy/redirectów, TLS 1.2+, token tylko ze zmiennej środowiskowej i limity odpowiedzi/plików/bajtów.
+- [x] `RepositorySnapshotImporter`: allowlista przed pobraniem, jawna selekcja plików, dokładna zgodność hydrated blob set, persist SHA-256 i idempotentny `EvidenceRecord` w Evidence Ledger ze statusem `OPEN`.
+- [x] Profil NME i `NewMathEngineSourceImportService`: pinowanie owner/repository/commit, ogólne prefiksy `README.md`, `releases/`, `src/`, 64 pliki, 2 MiB na plik, 8 MiB łącznie, 10 000 wpisów drzewa, odrzucanie ścieżek przed requestem.
+- [x] CLI `aletheia-import-nme`: lokalny SQLite ledger i content-addressed store, token z `GITHUB_TOKEN`/`GH_TOKEN`, brak sekretów w argv/logach, JSON wynik, idempotent replay, bez wykonywania kodu źródłowego.
+- [x] 77 metod testów importu (17 Git snapshot, 10 store, 21 GitHub adapter, 12 importer, 11 NME profile/service, 6 CLI) zapisanych; nieuruchomione.
+- [ ] Uruchomić 77 testów importu i pełny `sh scripts/verify.sh` na aktualnym checkoutcie (429 metod), naprawić błędy i uzyskać 100% statement/branch coverage.
+- [ ] Wykonać rzeczywisty import wybranego snapshotu w lokalnym środowisku użytkownika z autoryzowanym tokenem; sprawdzić lokalny SQLite `OPEN`, liczbę artefaktów, SHA-256 i idempotentny replay.
+- [ ] Ustalić licencję i prawo redystrybucji źródła, zweryfikować runtime/toolchain/build fingerprint.
+- [ ] Adapter NME proof certificate i Lean kernel replay; brak automatycznej promocji statusu.
 - [ ] Adapter New-Math-Engine z kontrolą wersji, manifestów celów, certyfikatów i replay.
 - [ ] Adapter TRS/Problemy-milenijne z typowaniem wyników skończonych, numerycznych, warunkowych, kontrprzykładów i problemów otwartych.
 - [ ] Adapter taksonomii Matematyka/MSC2020 z jawnym rozróżnieniem kodów MSC i poziomów autorskich.
