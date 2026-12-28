@@ -2,6 +2,13 @@
 
 from aletheia.domain.attestation import VerificationAttestation, VerificationResult
 from aletheia.domain.evidence import ClaimKind, EvidenceRecord, VerificationStatus
+from aletheia.domain.git_snapshot import (
+    GitRepositorySnapshot,
+    GitTreeEntry,
+    HydratedGitBlob,
+    RepositorySnapshotError,
+    git_blob_sha,
+)
 from aletheia.domain.event import (
     EvidenceEvent,
     GENESIS_EVENT_HASH,
@@ -56,6 +63,11 @@ __all__ = [
     "EvidenceEvent",
     "GENESIS_ANCHOR_HASH",
     "GENESIS_EVENT_HASH",
+    "GitRepositorySnapshot",
+    "GitTreeEntry",
+    "HydratedGitBlob",
+    "RepositorySnapshotError",
+    "git_blob_sha",
     "MERKLE_EMPTY_ROOT",
     "MAX_MANIFEST_BYTES",
     "ManifestValidationError",
