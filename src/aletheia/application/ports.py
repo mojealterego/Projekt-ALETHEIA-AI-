@@ -29,6 +29,16 @@ class ClaimConcurrencyConflict(RuntimeError):
     """The claim head changed before an atomic compare-and-append."""
 
 
+class ArtifactStore(Protocol):
+    """Content-addressed durable store for verified external source artifacts."""
+
+    def put_if_absent(self, sha256_digest: str, content: bytes) -> None:
+        raise NotImplementedError  # pragma: no cover - structural Protocol method
+
+    def get(self, sha256_digest: str) -> bytes | None:
+        raise NotImplementedError  # pragma: no cover - structural Protocol method
+
+
 class EvidenceRepository(Protocol):
     def append(self, record: EvidenceRecord, idempotency_key: str) -> AppendResult:
         raise NotImplementedError  # pragma: no cover - structural Protocol method
