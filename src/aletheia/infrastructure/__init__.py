@@ -1,5 +1,13 @@
 """Infrastructure adapters for simulations, durable storage, migrations, and recovery."""
 
+from aletheia.infrastructure.github_repository_source import (
+    GitHubRepositorySourceAdapter,
+    GitHubSourceConfigurationError,
+    GitHubSourceError,
+    GitHubSourceHTTPError,
+    GitHubSourcePayloadError,
+    GitHubSourceTransportError,
+)
 from aletheia.infrastructure.filesystem_artifact_store import (
     ArtifactStoreError,
     ArtifactStoreIntegrityError,
@@ -37,6 +45,12 @@ from aletheia.infrastructure.sqlite_witness_outbox import (
 from aletheia.infrastructure.witness_http import HttpTransparencyWitness
 
 __all__ = [
+    "GitHubRepositorySourceAdapter",
+    "GitHubSourceConfigurationError",
+    "GitHubSourceError",
+    "GitHubSourceHTTPError",
+    "GitHubSourcePayloadError",
+    "GitHubSourceTransportError",
     "ArtifactStoreError",
     "ArtifactStoreIntegrityError",
     "FilesystemArtifactStore",
