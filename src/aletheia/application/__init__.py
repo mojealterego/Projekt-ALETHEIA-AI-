@@ -1,6 +1,10 @@
 """Application use cases and outbound ports."""
 
-from aletheia.application.new_math_engine_profile import create_new_math_engine_importer
+from aletheia.application.new_math_engine_profile import (
+    NewMathEngineSourceImportService,
+    create_new_math_engine_importer,
+    create_new_math_engine_source_import_service,
+)
 from aletheia.application.ports import ArtifactStore, RepositorySnapshotSource
 from aletheia.application.transitions import (
     ClaimAlreadyExists,
@@ -47,7 +51,9 @@ from aletheia.application.witness import (
 __all__ = [
     "ArtifactStore",
     "RepositorySnapshotSource",
+    "NewMathEngineSourceImportService",
     "create_new_math_engine_importer",
+    "create_new_math_engine_source_import_service",
     "ClaimAlreadyExists",
     "ConcurrentClaimUpdate",
     "ClaimIdentityChanged",
