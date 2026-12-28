@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import binascii
 import json
 import math
 import os
@@ -26,6 +27,9 @@ _GIT_SHA1 = re.compile(r"^[0-9a-f]{40}$")
 _DEFAULT_TIMEOUT_SECONDS = 15.0
 _DEFAULT_MAX_METADATA_BYTES = 5 * 1024 * 1024
 _DEFAULT_MAX_BLOB_BYTES = 2 * 1024 * 1024
+_DEFAULT_MAX_SELECTED_BLOBS = 64
+_DEFAULT_MAX_TOTAL_BLOB_BYTES = 8 * 1024 * 1024
+_BLOB_JSON_OVERHEAD_BYTES = 64 * 1024
 _READ_CHUNK_BYTES = 64 * 1024
 
 
@@ -82,6 +86,8 @@ class GitHubRepositorySourceAdapter:
         timeout_seconds: float = _DEFAULT_TIMEOUT_SECONDS,
         max_metadata_bytes: int = _DEFAULT_MAX_METADATA_BYTES,
         max_blob_bytes: int = _DEFAULT_MAX_BLOB_BYTES,
+        max_selected_blobs: int = _DEFAULT_MAX_SELECTED_BLOBS,
+        max_total_blob_bytes: int = _DEFAULT_MAX_TOTAL_BLOB_BYTES,
         opener: Any | None = None,
     ) -> None:
         if not isinstance(token, str) or not token or token != token.strip():
@@ -100,11 +106,20 @@ class GitHubRepositorySourceAdapter:
             raise ValueError("max_metadata_bytes must be between 1 byte and 32 MiB")
         if type(max_blob_bytes) is not int or not 1 <= max_blob_bytes <= 64 * 1024 * 1024:
             raise ValueError("max_blob_bytes must be between 1 byte and 64 MiB")
+        if type(max_selected_blobs) is not int or not 1 <= max_selected_blobs <= 1024:
+            raise ValueError("max_selected_blobs must be between 1 and 1024")
+        if type(max_total_blob_bytes) is not int or not 1 <= max_total_blob_bytes <= 256 * 1024 * 1024:
+            raise ValueError("max_total_blob_bytes must be between 1 byte and 256 MiB")
+        required_json_bytes = (max_blob_bytes * 4 + 2) // 3 + _BLOB_JSON_OVERHEAD_BYTES
+        if required_json_bytes > max_metadata_bytes:
+            raise ValueError("max_metadata_bytes must accommodate base64 encoding of max_blob_bytes")
 
         self._token = token
         self._timeout_seconds = float(timeout_seconds)
         self._max_metadata_bytes = max_metadata_bytes
         self._max_blob_bytes = max_blob_bytes
+        self._max_selected_blobs = max_selected_blobs
+        self._max_total_blob_bytes = max_total_blob_bytes
         if opener is None:
             context = ssl.create_default_context()
             context.minimum_version = ssl.TLSVersion.TLSv1_2
@@ -221,7 +236,7 @@ class GitHubRepositorySourceAdapter:
         compact = "".join(encoded.split())
         try:
             content = base64.b64decode(compact, validate=True)
-        except (ValueError, base64.binascii.Error):
+        except (ValueError, binascii.Error):
             raise GitHubSourcePayloadError("GitHub blob response contains malformed base64") from None
         if len(content) != expected_size:
             raise GitHubSourcePayloadError("decoded GitHub blob size does not match the pinned tree")
@@ -238,8 +253,8 @@ class GitHubRepositorySourceAdapter:
         self._validate_commit_sha(commit_sha)
         if not isinstance(include_paths, (tuple, list)) or not include_paths:
             raise ValueError("include_paths must be a non-empty tuple or list")
-        if len(include_paths) > 1024:
-            raise ValueError("include_paths cannot contain more than 1024 entries")
+        if len(include_paths) > self._max_selected_blobs:
+            raise ValueError("include_paths exceeds the configured selected-blob count limit")
         normalized_paths: list[str] = []
         for path in include_paths:
             if not isinstance(path, str) or not path or "\x00" in path:
@@ -286,9 +301,8 @@ class GitHubRepositorySourceAdapter:
                 raise GitHubSourcePayloadError(f"GitHub recursive tree contains duplicate path {entry.path!r}")
             indexed[entry.path] = entry
 
-        if len(normalized_paths) > 1024:
-            raise ValueError("include_paths cannot contain more than 1024 entries")
         selected: dict[str, bytes] = {}
+        total_selected_bytes = 0
         for path in normalized_paths:
             entry = indexed.get(path)
             if entry is None:
@@ -297,6 +311,9 @@ class GitHubRepositorySourceAdapter:
                 raise GitHubSourcePayloadError(f"selected path is not a regular Git blob: {path}")
             if entry.size is None or entry.size > self._max_blob_bytes:
                 raise GitHubSourcePayloadError(f"selected path exceeds the configured blob limit: {path}")
+            total_selected_bytes += entry.size
+            if total_selected_bytes > self._max_total_blob_bytes:
+                raise GitHubSourcePayloadError("selected blobs exceed the configured aggregate byte limit")
             selected[path] = self._request_blob(owner, repository, entry.sha, entry.size)
 
         repository_url = f"https://github.com/{owner}/{repository}"
