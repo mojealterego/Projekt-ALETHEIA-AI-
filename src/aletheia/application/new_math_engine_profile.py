@@ -74,7 +74,13 @@ class NewMathEngineSourceImportService:
             raise ValueError("commit_sha must be a pinned lowercase 40-character Git SHA-1")
         if not isinstance(include_paths, (tuple, list)) or not include_paths:
             raise ValueError("include_paths must be a non-empty tuple or list")
+        if len(include_paths) > NEW_MATH_ENGINE_MAX_ARTIFACTS:
+            raise ValueError("include_paths exceeds the NME selected artifact count limit")
         selected_paths = tuple(include_paths)
+        if any(not isinstance(path, str) or not path for path in selected_paths):
+            raise ValueError("include_paths must contain non-empty strings")
+        if len(set(selected_paths)) != len(selected_paths):
+            raise ValueError("include_paths must not contain duplicates")
         snapshot = self._source.fetch_snapshot(
             owner,
             repository,
@@ -91,6 +97,11 @@ class NewMathEngineSourceImportService:
         ):
             raise RepositoryImportRejected(
                 "repository source returned a snapshot that does not match the requested owner/repository/commit pin"
+            )
+        hydrated_paths = tuple(blob.path for blob in snapshot.hydrated_blobs)
+        if len(hydrated_paths) != len(selected_paths) or set(hydrated_paths) != set(selected_paths):
+            raise RepositoryImportRejected(
+                "repository source returned a hydrated blob set different from the explicit import selection"
             )
         return self._importer.import_snapshot(snapshot, imported_at=imported_at)
 
