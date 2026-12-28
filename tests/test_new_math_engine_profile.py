@@ -81,6 +81,34 @@ class NewMathEngineImportProfileTests(unittest.TestCase):
         self.assertEqual(len(result.artifacts), 1)
         self.assertEqual(result.artifacts[0].path, "README.md")
 
+    def test_profile_allowlist_is_applied_before_source_network_access(self) -> None:
+        source = FakeSnapshotSource(self.snapshot)
+        service = NewMathEngineSourceImportService(source, self.ledger, self.store)
+        with self.assertRaisesRegex(RepositoryImportRejected, "outside the configured allowlist"):
+            service.import_at_commit(
+                self.snapshot.owner,
+                self.snapshot.repository,
+                self.snapshot.commit_sha,
+                ("docs/internal-notes.md",),
+                imported_at=IMPORTED_AT,
+            )
+        self.assertEqual(source.calls, [])
+        self.assertEqual(len(self.ledger.events()), 0)
+
+    def test_duplicate_requested_paths_are_rejected_before_source_network_access(self) -> None:
+        source = FakeSnapshotSource(self.snapshot)
+        service = NewMathEngineSourceImportService(source, self.ledger, self.store)
+        with self.assertRaisesRegex(ValueError, "must be unique"):
+            service.import_at_commit(
+                self.snapshot.owner,
+                self.snapshot.repository,
+                self.snapshot.commit_sha,
+                ("README.md", "README.md"),
+                imported_at=IMPORTED_AT,
+            )
+        self.assertEqual(source.calls, [])
+        self.assertEqual(len(self.ledger.events()), 0)
+
     def test_end_to_end_source_import_is_pinned_and_creates_open_ledger_event(self) -> None:
         pinned = type(self.snapshot)(
             repository_url=self.snapshot.repository_url,
