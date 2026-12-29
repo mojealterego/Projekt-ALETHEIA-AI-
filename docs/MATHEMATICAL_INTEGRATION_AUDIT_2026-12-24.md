@@ -280,7 +280,7 @@ Dodano `src/aletheia/application/tool_manifest_registry.py` i publiczne eksporty
 Dodano generyczny pipeline importu repozytoriów Git w ALETHEIA. Nie kopiuje on prywatnych danych, commitów ani wewnętrznych ścieżek repozytorium źródłowego do publicznego ALETHEIA.
 
 **Moduły:**
-- `domain/git_snapshot.py`: pełne drzewo Git, prawidłowe nagłówki Git tree/blob, re-weryfikacja root/subtree/blob SHA, ścisłe ścieżki, odmowa truncation, duplicate paths, symlinków i gitlinków.
+- `domain/git_snapshot.py`: pełne drzewo Git, prawidłowe nagłówki Git tree/blob, re-weryfikacja root/subtree/blob SHA, liniowa walidacja katalogów nadrzędnych, limit 128 segmentów ścieżki, odmowa truncation, duplicate paths, symlinków i gitlinków.
 - `application/ports.py`: porty `RepositorySnapshotSource` i `ArtifactStore`.
 - `infrastructure/github_repository_source.py`: read-only GitHub HTTPS API, full commit SHA pin, no proxy/redirect, TLS 1.2+, strict JSON/base64, limitowane odpowiedzi i wybrane bloby.
 - `infrastructure/filesystem_artifact_store.py`: atomowy, niezmienny content-addressed storage SHA-256 z read-back verification i ochroną symlinków.
@@ -291,10 +291,12 @@ Dodano generyczny pipeline importu repozytoriów Git w ALETHEIA. Nie kopiuje on 
 
 **Limity profilu:** 10 000 wpisów drzewa, 64 wybrane pliki, 2 MiB na plik, 8 MiB łącznie. Dozwolone ogólne prefiksy to `README.md`, `releases/` i `src/`; każda ścieżka musi być jawnie wskazana przez operatora. Allowlista i limity liczby plików są sprawdzane przed requestami blobów.
 
-**Testy autorowane:** 77 metod w 6 modułach: 17 Git snapshot, 10 filesystem artifact store, 21 GitHub source adapter, 12 repository importer, 11 NME profile/service i 6 CLI. Nie uruchomiono ich na bieżącym HEAD. Łączna inwentaryzacja `main`: 429 metod w 25 modułach (definicje testów, nie wynik wykonania).
+**Testy autorowane:** 79 metod w 6 modułach: 19 Git snapshot, 10 filesystem artifact store, 21 GitHub source adapter, 12 repository importer, 11 NME profile/service i 6 CLI. Nie uruchomiono ich na bieżącym HEAD. Łączna inwentaryzacja `main`: 431 metod w 25 modułach (definicje testów, nie wynik wykonania).
 
 **Weryfikacja źródła:** pełne drzewo Git badanego snapshotu źródłowego zostało niezależnie przeliczone poza publicznym repo ALETHEIA i zgodne z identyfikatorem drzewa podanym dla przypiętego commita. Dla wybranych plików ponownie obliczone Git blob SHA zgodziły się z indeksami Git. Nie jest to wykonanie testów źródłowych, import do lokalnej bazy użytkownika ani dowód matematyczny.
 
 **Granica statusu:** import rejestruje wyłącznie pochodzenie i integralność bajtów. EvidenceRecord zawsze ma status OPEN; pliki nie są wykonywane. Brak automatycznej promocji, interpretacji licencji, build verification, proof-certificate validation i Lean kernel replay.
 
 **Odbiór:** IMPLEMENTATION WRITTEN / 77 TEST METHODS AUTHORED / EXECUTION NOT RUN / LOCAL IMPORT NOT EXECUTED / NME CERTIFICATE AND KERNEL REPLAY NOT IMPLEMENTED.
+
+**Dodatkowy hardening snapshot verifier:** usunięto kwadratowy skan sprawdzający, czy blob jest katalogiem nadrzędnym. Warunek jest wykrywany w istniejącej kontroli rodzica opartej na mapie ścieżek. Dodano limit 128 segmentów ścieżki, aby ograniczyć głębokość rekurencyjnego haszowania drzewa. Dwie dodatkowe metody testowe pokrywają blob-as-parent i nadmierną głębokość. Testy są zapisane, nieuruchomione.
