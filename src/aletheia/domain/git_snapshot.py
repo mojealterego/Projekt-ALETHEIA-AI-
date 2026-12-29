@@ -14,6 +14,7 @@ _TREE_MODES = frozenset({"040000", "40000"})
 _BLOB_MODES = frozenset({"100644", "100755", "120000"})
 MAX_TREE_ENTRIES = 200_000
 MAX_PATH_LENGTH = 1024
+MAX_PATH_DEPTH = 128
 
 
 class RepositorySnapshotError(ValueError):
@@ -42,6 +43,8 @@ def _validate_path(value: Any, field: str = "path") -> str:
     if any(ord(character) < 32 or ord(character) == 127 for character in value):
         _error("UNSAFE_PATH", f"{field} must not contain control characters")
     segments = value.split("/")
+    if len(segments) > MAX_PATH_DEPTH:
+        _error("PATH_DEPTH_LIMIT", f"{field} exceeds the maximum depth of {MAX_PATH_DEPTH} segments")
     if any(segment in {"", ".", ".."} for segment in segments):
         _error("UNSAFE_PATH", f"{field} contains an empty, current, or parent segment")
     if any(segment.endswith((" ", ".")) for segment in segments):
@@ -163,14 +166,12 @@ class GitRepositorySnapshot:
             children_by_parent.setdefault(parent, []).append(entry)
             if parent:
                 parent_entry = entries.get(parent)
-                if parent_entry is None or parent_entry.object_type != "tree":
+                if parent_entry is None:
                     _error("MISSING_TREE_PARENT", f"{entry.path} has no Git tree parent {parent!r}")
-
-        for path, entry in entries.items():
-            if entry.object_type == "blob":
-                prefix = path + "/"
-                if any(candidate.startswith(prefix) for candidate in entries):
-                    _error("BLOB_PATH_IS_PARENT", f"blob {path!r} cannot also be a directory")
+                if parent_entry.object_type != "tree":
+                    if parent_entry.object_type == "blob":
+                        _error("BLOB_PATH_IS_PARENT", f"blob {parent!r} cannot also be a directory")
+                    _error("MISSING_TREE_PARENT", f"{entry.path} has an invalid Git tree parent {parent!r}")
 
         computed_trees: dict[str, str] = {}
 
