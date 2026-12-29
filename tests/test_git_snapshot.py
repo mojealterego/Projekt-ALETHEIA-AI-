@@ -208,6 +208,30 @@ class GitRepositorySnapshotTests(unittest.TestCase):
                 hydrated_blobs=snapshot.hydrated_blobs,
             )
 
+    def test_blob_cannot_be_a_parent_directory(self) -> None:
+        content = b"file bytes"
+        digest = git_blob_sha(content)
+        entries = (
+            GitTreeEntry("node", "100644", "blob", digest, len(content)),
+            GitTreeEntry("node/child.txt", "100644", "blob", digest, len(content)),
+        )
+        with self.assertRaisesRegex(RepositorySnapshotError, "BLOB_PATH_IS_PARENT"):
+            GitRepositorySnapshot(
+                repository_url="https://github.com/example/math-engine",
+                owner="example",
+                repository="math-engine",
+                ref="refs/heads/main",
+                commit_sha="a" * 40,
+                tree_sha="b" * 40,
+                entries=entries,
+                hydrated_blobs=(),
+            )
+
+    def test_excessive_path_depth_is_rejected_before_recursive_tree_hashing(self) -> None:
+        path = "/".join("d" for _ in range(129)) + "/leaf.txt"
+        with self.assertRaisesRegex(RepositorySnapshotError, "PATH_DEPTH_LIMIT"):
+            GitTreeEntry(path, "100644", "blob", "a" * 40, 0)
+
     def test_parent_traversal_and_absolute_paths_are_rejected(self) -> None:
         for path in ("../escape", "/etc/passwd", "src/../../escape", r"folder\file"):
             with self.subTest(path=path), self.assertRaises(RepositorySnapshotError):
